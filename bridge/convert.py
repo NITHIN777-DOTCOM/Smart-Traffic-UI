@@ -26,7 +26,7 @@ from collections import Counter
 from pathlib import Path
 
 from bridge_common import (ARMS, ASSUMED_LABEL, BRIDGE_DIR, CYCLE, GREEN_S, SLOT_S, YELLOW_S, ALL_RED_S,
-                           file_sha256, load_config, ppo_show, ui_path)
+                           load_config, ppo_show, ui_path)
 from reward_label import ALIGNED_HIGH_DEMAND, is_aligned
 
 LOWER = {a: a.lower() for a in ARMS}
@@ -534,7 +534,7 @@ def build(cfg: dict, ppo_run: Path, rr_run: Path) -> dict:
         "ppoCommit": pm["ppo_repo"]["commit"],
         "bridgeCommit": repro.get("bridge_git", {}).get("commit"),
         "bridgeDirtyAtRun": repro.get("bridge_git", {}).get("bridge_dirty"),
-        "converterSha256": file_sha256(Path(__file__)),
+        "converterSha256": converter_sha256(),
         "configSha256": repro.get("config_sha256"),
         "seeds": {"seed": repro.get("seed"), "seeded": repro.get("seeded"), "torchThreads": repro.get("torch_threads"),
                   "policyAction": repro.get("policy_action")},
@@ -555,6 +555,12 @@ def build(cfg: dict, ppo_run: Path, rr_run: Path) -> dict:
              "observed_metrics.json": observed, "simulation_metrics.json": sim, "run_info.json": run_info}
     assert_no_local_paths(files)
     return files
+
+
+def converter_sha256() -> str:
+    """SHA-256 of this file with LF line endings (same on a core.autocrlf=true checkout)."""
+    import hashlib
+    return hashlib.sha256(Path(__file__).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def model_display(model_file: str, label: str, dep: dict | None) -> str:

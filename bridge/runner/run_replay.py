@@ -162,6 +162,7 @@ def main(argv=None) -> int:
     assert_ppo_clean(cfg, "run start")
     head = assert_ppo_commit(cfg, args.allow_other_commit)
     seeds = seed_everything(cfg)
+    git_at_start = bridge_git()  # the code that actually runs, before anyone can commit mid-run
 
     import numpy as np
     import torch
@@ -203,7 +204,7 @@ def main(argv=None) -> int:
     untrained = None
     ckpt_info = None
     selected = None
-    overrides = []
+    config_overrides = []
     if args.mode == "ppo":
         from src.ppo.checkpoint import build_agent_from_checkpoint, load_checkpoint, restore_normalizers
         from src.safety.edge_case_governor import EdgeCaseGovernor
@@ -225,8 +226,8 @@ def main(argv=None) -> int:
         state_dim = int(ckpt["ppo_config"]["state_dim"])
         if state_dim != int(contract.get("state_dim", 131)) or state_dim != 131:
             raise SystemExit(f"checkpoint state_dim={state_dim}; replay schema and runner_contract need 131")
-        overrides = checkpoint_overrides(ckpt, cfg, replay, selected)
-        for o in overrides:
+        config_overrides = checkpoint_overrides(ckpt, cfg, replay, selected)
+        for o in config_overrides:
             if o["stored"] != o["used"]:
                 print(f"[replay] override {o['field']}: stored {o['stored']!r} -> used {o['used']!r}")
         agent = build_agent_from_checkpoint(ckpt, device="cpu")
@@ -487,8 +488,8 @@ def main(argv=None) -> int:
                             "scenario": selected["scenario"], "scenario_source": selected["scenario_source"],
                             "entry": selected["entry"], "runner_contract": selected["runner_contract"],
                             "checkpoint_from_manifest": not args.checkpoint} if selected else None),
-        "overrides": overrides,
-        "reproducibility": {**seeds, "bridge_git": bridge_git(),
+        "overrides": config_overrides,
+        "reproducibility": {**seeds, "bridge_git": git_at_start,
                             "config_sha256": {k: file_sha256(p) for k, p in config_files.items()},
                             "platform": platform.platform()},
         "ppo_repo": {"path": str(ppo_env.ppo_app(cfg)), "commit": head, "pinned_commit": cfg.get("ppo_commit"),
