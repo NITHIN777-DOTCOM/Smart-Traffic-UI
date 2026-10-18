@@ -48,7 +48,7 @@ def state_at(timeline: list[dict], t: float) -> str:
 def main() -> int:
     cfg = load_config()
     out = ui_path(cfg["normalised_videos_dir"])
-    data = ui_path(cfg["ui_data_dir"])
+    data = node_data_dir(cfg)
     ok = True
     report = []
     for arm in ARMS:
@@ -69,7 +69,7 @@ def main() -> int:
                     + " ".join(f"{k:+.1f}:{v:.1f}" for k, v in diffs.items()))
             print(line)
             report.append({"arm": arm, "t": t, "best_offset_s": best, "mean_abs_diff": diffs, "aligned": aligned})
-    for mode in ("ppo", "round_robin"):
+    for mode in ("ppo", "lqf", "round_robin"):
         p = data / f"{mode}_timeline.json"
         if p.is_file():
             tl = json.loads(p.read_text(encoding="utf-8"))

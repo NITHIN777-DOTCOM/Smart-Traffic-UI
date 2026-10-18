@@ -28,7 +28,7 @@ from pathlib import Path
 
 BRIDGE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BRIDGE))
-from bridge_common import assert_ppo_clean, assert_ppo_commit, load_config  # noqa: E402
+from bridge_common import assert_ppo_clean, assert_ppo_commit, load_config, node_data_dir  # noqa: E402
 import deployed_model  # noqa: E402
 import ppo_env  # noqa: E402
 import reward_label  # noqa: E402
@@ -105,7 +105,7 @@ def main(argv=None) -> int:
     subprocess.run(conv_cmd, check=True)
     assert_ppo_clean(cfg, "swap end")
 
-    ui_data = BRIDGE.parent / cfg["ui_data_dir"]
+    ui_data = node_data_dir(cfg)
     run_info = json.loads((ui_data / "run_info.json").read_text(encoding="utf-8"))
     obs = json.loads((ui_data / "observed_metrics.json").read_text(encoding="utf-8"))["ppo"]
     print("\n=== swap_model summary ===")

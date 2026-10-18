@@ -54,3 +54,5 @@ assumed_signals_csv: bridge/data/assumed_signals.csv
 # Where run folders go (bridge/out/<mode>_<timestamp>/) and where the UI reads data.
 runs_dir: bridge/out
 ui_data_dir: public/data
+# This junction's id in public/data/nodes.json; convert.py writes to public/data/nodes/<node_id>/.
+node_id: J1

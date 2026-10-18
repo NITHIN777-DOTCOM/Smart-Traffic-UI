@@ -103,6 +103,11 @@ def manifest(mode, until, label="OLD"):
                                           "EW-through": ["East", "West"], "EW-protected": ["West"]}},
         "unique_tracks": {"West": 10, "East": 7, "South": 4},
         "latency_ms": {"mean": 100.0},
+        "config": {"replay": {
+            "adjacency": [[0, 0, 0, 0], [0, 0, 1, 1], [0, 1, 0, 1], [0, 1, 1, 0]],
+            "roads": [{"approach": a} for a in ("North", "East", "South", "West")]}},
+        "overrides": [{"field": "manifest runner_contract.decision_cadence", "stored": "phase-end",
+                       "used": "fixed 30 s"}],
     }
 
 
@@ -143,7 +148,7 @@ def test_last_green_seed():
 def test_ppo_segments_follow_cadence():
     rows = ppo_trace()
     decs = [r for r in rows if r["decision_point"]]
-    segs = convert.ppo_segments(decs, 120.0, ["west"], "EW-protected", 3.0, 2.0)
+    segs = convert.signal_segments(decs, 120.0, ["west"], "EW-protected", 3.0, 2.0)
     got = [(s["t"], s["arms"], s["durationS"], s["yellowS"], s["allRedS"]) for s in segs]
     assert got == [
         (0.0, ["west"], 30.0, 3.0, 2.0),
@@ -157,7 +162,7 @@ def test_ppo_segments_follow_cadence():
 def test_segments_agree_with_trace_aspects():
     rows = ppo_trace()
     decs = [r for r in rows if r["decision_point"]]
-    segs = convert.ppo_segments(decs, 120.0, ["west"], "EW-protected", 3.0, 2.0)
+    segs = convert.signal_segments(decs, 120.0, ["west"], "EW-protected", 3.0, 2.0)
     for r in rows:
         t = r["t_s"]
         seg = [s for s in segs if s["t"] <= t + 1e-6][-1]
@@ -212,8 +217,8 @@ def test_build_end_to_end(tmp_path, monkeypatch):
                for i in range(int(round(120 / DT)))]
     p = write_run(tmp_path, "ppo_20260101_000000", rows, manifest("ppo", 120 - DT))
     r = write_run(tmp_path, "round_robin_20260101_000000", rr_rows, manifest("round_robin", 120 - DT))
-    monkeypatch.setattr(convert, "simulation_metrics", lambda cfg, c: {"label": "Simulation (SUMO)", "rows": []})
-    cfg = {"video": {"duration_s": 120}, "yellow_s": 3, "all_red_s": 2}
+    monkeypatch.setattr(convert, "simulation_metrics", lambda *a, **k: {"label": "Simulation (SUMO)", "rows": []})
+    cfg = {"video": {"duration_s": 120}, "yellow_s": 3, "all_red_s": 2, "node_id": "J1"}
     files = convert.build(cfg, p, r)
     tl = files["ppo_timeline.json"]["timeline"]
     assert [d["arms"] for d in tl] == [["west"], ["west", "east"], ["south"]]
@@ -329,3 +334,61 @@ def test_lqf_tie_breaks_are_deterministic():
     r = _lqf((0.3, 0.1, 0.3), None)
     assert r["winner"] == "West" and r["tie_rule"].startswith("tie: fixed order")
     assert _lqf((0.30001, 0.1, 0.3), None)["tied"] == ["West", "South"]      # rounded to 4 dp
+
+
+def _lqf_dec(t, phase, current, switch, arms, winner, q):
+    return {"controller": "lqf", "current_phase": current, "phase": phase, "phase_green_arms": arms,
+            "switch": switch, "winner_arm": winner, "queues_normalised": dict(zip(bc.ARMS, q)),
+            "tied_arms": [winner], "tie_rule": "single longest", "repo_lqf_phase": phase, "error": None}
+
+
+def test_build_with_lqf_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(convert, "simulation_metrics", lambda *a, **k: {"label": "Simulation (SUMO)", "rows": []})
+    cfg = {"video": {"duration_s": 120}, "yellow_s": 3, "all_red_s": 2, "node_id": "J1"}
+    ppo = write_run(tmp_path, "ppo_20260101_000000", ppo_trace(), manifest("ppo", 120 - DT, label="ALIGNED"))
+    rr_rows = [_row(i * DT, bc.assumed_aspects(i * DT), None) for i in range(int(round(120 / DT)))]
+    rr = write_run(tmp_path, "round_robin_20260101_000000", rr_rows, manifest("round_robin", 120 - DT))
+    plan = {0.0: ("EW-through", ["East", "West"], "East", True, (0.0, 0.35, 0.05)),
+            30.0: ("EW-through", ["East", "West"], "East", False, (0.05, 0.2, 0.1)),
+            60.0: ("NS-through", ["South"], "South", True, (0.0, 0.05, 0.15)),
+            90.0: ("NS-through", ["South"], "South", False, (0.0, 0.0, 0.2))}
+    rows = []
+    for row in ppo_trace():            # same aspects as the PPO fixture are fine for the converter
+        key = round(row["t_s"], 6)
+        if key in plan:
+            ph, arms, win, sw, q = plan[key]
+            row = dict(row, decision=_lqf_dec(key, ph, None, sw, arms, win, q), decision_point=True)
+        else:
+            row = dict(row, decision=None, decision_point=False)
+        rows.append(row)
+    m = manifest("lqf", 120 - DT)
+    m["created_at"] = "2026-01-02T00:00:00+05:30"
+    m["controller"] = {"type": "longest_queue_first", "rule": "bridge/lqf.py"}
+    lq = write_run(tmp_path, "lqf_20260102_000000", rows, m)
+    files = convert.build(cfg, ppo, rr, lq)
+    tl = files["lqf_timeline.json"]
+    assert tl["caveat"] == convert.LQF_CAVEAT and tl["intervalS"] == 30.0
+    assert [d["arms"] for d in tl["timeline"]] == [["west"], ["west", "east"], ["south"]]
+    assert tl["timeline"][1]["winnerArm"] == "east" and tl["timeline"][1]["lqfQueues"]["east"] == 0.35
+    obs = files["observed_metrics.json"]["lqf"]
+    assert obs["switches"] == 2 and obs["extensions"] == 2 and obs["winnerArms"] == {"east": 2, "south": 2}
+    assert set(obs["longestRed"]) == {"west", "east", "south"}
+    info = files["run_info.json"]
+    assert info["modes"] == {"ppo": True, "lqf": True, "round_robin": True}
+    assert info["generatedAt"] == "2026-01-02T00:00:00+05:30"          # newest run, not the wall clock
+    assert info["cameras"]["label"] == "3 cameras + 1 empty input (T-junction)"
+    assert info["cadenceNote"] == "Manifest: phase-end decisions; this replay uses a fixed 30 s interval."
+    assert files["round_robin_timeline.json"]["cycle"]["cycleS"] == 90.0
+    # Without an LQF run the mode is marked unavailable, nothing is invented.
+    no_lqf = convert.build(cfg, ppo, rr, None)
+    assert "lqf_timeline.json" not in no_lqf and no_lqf["run_info.json"]["modes"]["lqf"] is False
+    assert no_lqf["observed_metrics.json"]["lqf"] is None
+
+
+def test_longest_red_spells():
+    rows = [{"t_s": t, "aspects": {"West": w, "East": "green", "South": "red"}}
+            for t, w in [(0, "green"), (1, "red"), (2, "red"), (3, "yellow"), (4, "red")]]
+    lr = convert.longest_red(rows, 5.0)
+    assert lr["west"] == {"s": 2, "from": 1, "to": 3, "censored": False}
+    assert lr["east"]["s"] == 0.0
+    assert lr["south"] == {"s": 5.0, "from": 0, "to": 5.0, "censored": True}

@@ -1,21 +1,21 @@
-"""Convert the latest replay runs into the UI's static data (public/data/*.json).
+"""Convert the latest replay runs into one node's static UI data.
 
-    .venv/Scripts/python convert.py [--ppo-run DIR] [--rr-run DIR] [--allow-partial]
+    .venv/Scripts/python convert.py [--ppo-run DIR] [--lqf-run DIR] [--rr-run DIR] [--allow-partial]
 
-Reads the newest bridge/out/ppo_* and bridge/out/round_robin_* run folders (trace.jsonl
-+ manifest.json) and writes:
+Reads the newest full bridge/out/ppo_*, lqf_* and round_robin_* run folders (trace.jsonl
++ manifest.json) and writes, to public/data/nodes/<node_id>/ (bridge.yaml):
 
-  ppo_timeline.json, round_robin_timeline.json  signal segments in clip seconds
-                                                (arms: Arm[]), decisions, queue/vehicle series
-  observed_metrics.json                         "Observed on Chennai footage"
+  ppo_timeline.json, lqf_timeline.json,         signal segments in clip seconds
+  round_robin_timeline.json                     (arms: Arm[]), decisions, queue/vehicle series
+  observed_metrics.json                         "Observed on Chennai footage", per mode
   simulation_metrics.json                       "Simulation (SUMO)", cited from the PPO repo
-  run_info.json                                 model, reward label, provisional flag, ...
+  run_info.json                                 model, reward label, modes, provenance, ...
 
-Only real run output is converted. Nothing here invents model decisions.
+Only real run output is converted. Nothing here invents decisions: without a full LQF
+run, lqf_timeline.json is not written and run_info.json marks LQF unavailable.
 
-The output depends only on the two run folders, the bridge config and the pinned PPO
-commit (no wall-clock time, no absolute paths), so running it twice gives byte-identical
-files.
+The output depends only on the run folders, the bridge config and the pinned PPO commit
+(no wall-clock time, no absolute paths), so running it twice gives byte-identical files.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from collections import Counter
 from pathlib import Path
 
 from bridge_common import (ARMS, ASSUMED_LABEL, BRIDGE_DIR, CYCLE, GREEN_S, SLOT_S, YELLOW_S, ALL_RED_S,
-                           load_config, ppo_show, ui_path)
+                           load_config, node_data_dir, ppo_show)
 from reward_label import ALIGNED_HIGH_DEMAND, is_aligned
 
 LOWER = {a: a.lower() for a in ARMS}
@@ -71,9 +71,14 @@ def _arms(names) -> list[str]:
     return [LOWER[n] for n in ARMS if n in names]
 
 
-def ppo_segments(decisions: list[dict], clip_s: float, initial_arms: list[str],
-                 initial_phase: str, yellow_s: float, all_red_s: float) -> list[dict]:
-    """Signal segments from PPO decisions under the bridge cadence.
+def applied_phase(dec: dict) -> str:
+    """The phase that ran: PPO's after the governor, LQF's chosen phase."""
+    return dec.get("governed_phase") or dec["phase"]
+
+
+def signal_segments(decisions: list[dict], clip_s: float, initial_arms: list[str],
+                    initial_phase: str, yellow_s: float, all_red_s: float) -> list[dict]:
+    """Signal segments from PPO or LQF decisions under the bridge cadence.
 
     A switch at decision time d ends the running green at d, shows yellow
     [d, d+yellow), all-red [d+yellow, d+yellow+all_red) and starts the new green after.
@@ -92,7 +97,7 @@ def ppo_segments(decisions: list[dict], clip_s: float, initial_arms: list[str],
         cur.update(durationS=round(d["t_s"] - cur["t"], 3), yellowS=yellow_s, allRedS=all_red_s)
         segs.append(cur)
         cur = {"t": round(d["t_s"] + yellow_s + all_red_s, 3), "arms": _arms(dec["phase_green_arms"]),
-               "phase": dec["governed_phase"], "decisionT": d["t_s"], "source": "ppo_decision",
+               "phase": applied_phase(dec), "decisionT": d["t_s"], "source": f"{dec['controller']}_decision",
                "extendedAt": [], "decision": dec}
     cur.update(durationS=round(max(0.0, clip_s - cur["t"]), 3), yellowS=0.0, allRedS=0.0)
     segs.append(cur)
@@ -157,6 +162,11 @@ def to_ui_decisions(segs: list[dict], rows: list[dict]) -> list[dict]:
             item["override"] = dec["override"]
             item["overrideRule"] = dec["override_rule"]
             item["requestedDurationS"] = dec["requested_duration_s"]
+        elif dec.get("controller") == "lqf":
+            # Why this arm won: the queues the rule compared at the decision.
+            item["winnerArm"] = LOWER[dec["winner_arm"]]
+            item["lqfQueues"] = {LOWER[a]: dec["queues_normalised"][a] for a in ARMS}
+            item["tieRule"] = dec["tie_rule"]
         out.append(item)
     return out
 
@@ -195,6 +205,32 @@ def aspect_shares(rows: list[dict], end_s: float) -> dict:
             for a in ARMS}
 
 
+def longest_red(rows: list[dict], end_s: float) -> dict:
+    """Longest unbroken red per arm, from the trace's actual aspects.
+
+    Each trace row covers [t_i, t_i+1); the last one runs to `end_s`. `censored` marks a
+    spell that touches the start or the end of the clip (the real spell may be longer).
+    """
+    bounds = [r["t_s"] for r in rows[1:]] + [end_s]
+    out = {}
+    for a in ARMS:
+        best = {"s": 0.0, "from": None, "to": None, "censored": False}
+        start = None
+        for i, r in enumerate(rows):
+            if r["aspects"][a] == "red":
+                if start is None:
+                    start = r["t_s"]
+                last = i + 1 == len(rows) or rows[i + 1]["aspects"][a] != "red"
+                if last:
+                    stop = bounds[i]
+                    if stop - start > best["s"] + 1e-9:
+                        best = {"s": round(stop - start, 1), "from": round(start, 1), "to": round(stop, 1),
+                                "censored": i == 0 or start == rows[0]["t_s"] or i + 1 == len(rows)}
+                    start = None
+        out[LOWER[a]] = best
+    return out
+
+
 def perception_summary(rows: list[dict], manifest: dict) -> dict:
     out = {}
     for a in ARMS:
@@ -213,7 +249,7 @@ def controller_metrics(rows: list[dict], manifest: dict, segs: list[dict], mode:
     end_s = float(manifest["clip"]["processed_until_s"]) + (rows[1]["t_s"] - rows[0]["t_s"] if len(rows) > 1 else 0)
     hours = end_s / 3600.0
     decision_rows = [r for r in rows if r["decision_point"]]
-    if mode == "ppo":
+    if mode in ("ppo", "lqf"):
         switches = sum(1 for r in decision_rows if r["decision"].get("switch") and not r["decision"].get("error"))
     else:
         switches = max(0, len(segs) - 1)
@@ -223,6 +259,7 @@ def controller_metrics(rows: list[dict], manifest: dict, segs: list[dict], mode:
         "switches": switches,
         "switchesPerH": round(switches / hours, 1) if hours else 0.0,
         "share": aspect_shares(rows, end_s),
+        "longestRed": longest_red(rows, end_s),
         "latencyMs": manifest.get("latency_ms"),
     }
     if mode == "ppo":
@@ -244,9 +281,31 @@ def controller_metrics(rows: list[dict], manifest: dict, segs: list[dict], mode:
                              "requestedDurationS": r["decision"]["requested_duration_s"]}
                             for r in decision_rows],
         })
+    elif mode == "lqf":
+        decs = [r["decision"] for r in decision_rows]
+        m.update({
+            "extensions": sum(1 for d in decs if not d.get("switch")),
+            "phases": dict(Counter(d["phase"] for d in decs)),
+            "winnerArms": {LOWER[a]: n for a, n in sorted(Counter(d["winner_arm"] for d in decs).items())},
+            "ties": sum(1 for d in decs if len(d["tied_arms"]) > 1),
+            "repoLqfAgrees": sum(1 for d in decs if d["repo_lqf_phase"] == d["phase"]),
+            "decisionLog": [{"t": r["t_s"], "phase": r["decision"]["phase"],
+                             "greenArms": _arms(r["decision"]["phase_green_arms"]),
+                             "winnerArm": LOWER[r["decision"]["winner_arm"]],
+                             "queues": {LOWER[a]: r["decision"]["queues_normalised"][a] for a in ARMS},
+                             "switch": r["decision"]["switch"], "tieRule": r["decision"]["tie_rule"],
+                             "repoLqfPhase": r["decision"]["repo_lqf_phase"]}
+                            for r in decision_rows],
+        })
     else:
         m["signalTiming"] = ASSUMED_LABEL
     return m
+
+
+def round_robin_cycle() -> dict:
+    """The assumed cycle, from the same constants that wrote assumed_signals.csv."""
+    return {"order": [LOWER[a] for a in CYCLE], "greenS": GREEN_S, "yellowS": YELLOW_S, "allRedS": ALL_RED_S,
+            "cycleS": SLOT_S * len(CYCLE), "label": ASSUMED_LABEL, "source": "bridge/data/assumed_signals.csv"}
 
 
 # -------------------------------------------------------------------- simulation
@@ -288,6 +347,20 @@ def _overlap(a: dict, b: dict) -> bool:
     return a["lo"] <= b["hi"] and b["lo"] <= a["hi"]
 
 
+def eval_protocol(compare_md: str) -> dict:
+    """Seeds and episode length from a retrain_compare header, so no count is typed by hand.
+
+    e.g. 'Real SUMO, eval seeds 40000..40009, 1000 steps, training seeds (101, 202, 303).'
+    """
+    m = re.search(r"eval seeds (\d+)\.\.(\d+), (\d+) steps, training seeds \(([^)]*)\)", compare_md)
+    if not m:
+        raise SystemExit("could not read the evaluation protocol from retrain_compare")
+    lo, hi, steps = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    train = [int(x) for x in re.findall(r"\d+", m.group(4))]
+    return {"evalSeeds": f"{lo}-{hi}", "evalSeedCount": hi - lo + 1, "steps": steps,
+            "trainSeeds": train, "trainSeedCount": len(train)}
+
+
 SCENARIOS = ("rush_hour", "normal", "heavy", "unequal", "emergency", "video_detrac")
 APP = "smart_traffic_ppo"
 F_MATRIX = f"{APP}/results/cross_scenario/MATRIX.md"
@@ -306,7 +379,7 @@ def _reward_of(entry: dict) -> dict:
             "rewardLabel": "ALIGNED (high-demand, queue_scale 2.5)" if high else "ALIGNED (queue_scale 1.5)"}
 
 
-def simulation_metrics(cfg: dict, ppo_commit: str) -> dict:
+def simulation_metrics(cfg: dict, ppo_commit: str, replay_governor: str | None = None) -> dict:
     """The "Simulation (SUMO)" section, read with `git show` at the pinned PPO commit.
 
     Every number carries its source file; the commit is recorded once per file list.
@@ -316,6 +389,9 @@ def simulation_metrics(cfg: dict, ppo_commit: str) -> dict:
     show = lambda rel: ppo_show(cfg, rel, commit)  # noqa: E731
     cite = lambda rel: f"{rel} @ {commit[:7]}"  # noqa: E731
     deployed = json.loads(show(F_DEPLOYED))
+    protocol = eval_protocol(show(F_COMPARE.format(s="rush_hour")))
+    retrain_text = show(F_RETRAIN)
+    gov_off = "--governor disabled" in retrain_text
     dep_scn = deployed["default_scenario"]
     rewards = {s: _reward_of(deployed["scenarios"][s]) for s in SCENARIOS}
 
@@ -441,11 +517,16 @@ def simulation_metrics(cfg: dict, ppo_commit: str) -> dict:
     return {
         "label": SIMULATION_LABEL,
         "note": "Copied from the PPO repo's result files; SUMO was not re-run by the bridge. Real SUMO, eval seeds "
-                "40000-40009, 1000 steps per episode, 3 training seeds x 10 episodes. Queue and wait are the "
+                f"{protocol['evalSeeds']}, {protocol['steps']} steps per episode, {protocol['trainSeedCount']} training "
+                f"seeds x {protocol['evalSeedCount']} episodes. Queue and wait are the "
                 "benchmark's normalised values (lower is better); throughput is vehicles discharged per episode "
                 "(higher is better). heavy and video_detrac models use the high-demand reward "
                 "(configs/reward_high_demand.yaml, queue_scale 2.5); the others use configs/reward.yaml.",
         "refinedNote": REFINED_NOTE,
+        "governorNote": ({"text": "Governor off in the SUMO benchmark; "
+                                  f"{'on' if replay_governor == 'enabled' else 'off'} in the replay.",
+                          "source": cite(F_RETRAIN)} if gov_off else None),
+        "protocol": {**protocol, "source": cite(F_COMPARE.format(s="rush_hour"))},
         "ppoRepoCommit": commit,
         "deployedScenario": dep_scn,
         "claims": [
@@ -463,7 +544,9 @@ def simulation_metrics(cfg: dict, ppo_commit: str) -> dict:
         "retrain": {"title": "Old vs aligned-reward model, mean of 3 seeds", "rows": retrain_rows},
         "crossScenario": {"title": f"Deployed model ({dep_scn}) vs longest queue first, every scenario",
                           "model": deployed["scenarios"][dep_scn]["checkpoint"], "rows": cross_rows,
-                          "note": "Means of 30 episodes per cell (3 training seeds x 10 eval seeds); no CIs in the "
+                          "note": f"Means of {protocol['trainSeedCount'] * protocol['evalSeedCount']} episodes per "
+                                  f"cell ({protocol['trainSeedCount']} training seeds x {protocol['evalSeedCount']} eval "
+                                  "seeds); no CIs in the "
                                   "source. Queue is time-averaged (sampled every simulated second)."},
         "groundTruth": {"title": "SUMO ground truth (each scenario's own aligned model vs LQF)", "rows": gt_rows,
                         "ppoBetterIn": better, "mixedIn": mixed,
@@ -475,51 +558,94 @@ def simulation_metrics(cfg: dict, ppo_commit: str) -> dict:
 
 
 # -------------------------------------------------------------------------- main
-def build(cfg: dict, ppo_run: Path, rr_run: Path) -> dict:
+LQF_CAVEAT = "LQF can starve quieter arms (paper §5.3)"
+
+
+def camera_inputs(manifest: dict) -> dict:
+    """Real cameras vs empty model inputs, from the replay config the run used."""
+    replay = manifest["config"]["replay"]
+    order = ("North", "East", "South", "West")       # adjacency row order (phase_topology)
+    empty = [order[i] for i, row in enumerate(replay["adjacency"]) if not any(row)]
+    real = [r["approach"] for r in replay["roads"] if r["approach"] not in empty]
+    label = f"{len(real)} cameras + {len(empty)} empty input" + ("s" if len(empty) != 1 else "")
+    if empty and len(real) == 3:
+        label += " (T-junction)"
+    return {"inputs": len(replay["roads"]), "cameras": [LOWER.get(a, a.lower()) for a in real],
+            "emptyInputs": [a.lower() for a in empty], "label": label}
+
+
+def cadence_note(overrides: list[dict]) -> str | None:
+    """'Manifest: phase-end decisions; this replay uses a fixed 30 s interval.'"""
+    o = next((o for o in overrides if o["field"] == "manifest runner_contract.decision_cadence"), None)
+    if not o or o["stored"] == o["used"]:
+        return None
+    return f"Manifest: {o['stored']} decisions; this replay uses a {o['used']} interval."
+
+
+def build(cfg: dict, ppo_run: Path, rr_run: Path, lqf_run: Path | None = None) -> dict:
     clip_s = float(cfg["video"]["duration_s"])
-    pm, rm = load_manifest(ppo_run), load_manifest(rr_run)
-    prow, rrow = load_trace(ppo_run), load_trace(rr_run)
     yellow, all_red = float(cfg["yellow_s"]), float(cfg["all_red_s"])
-    p_end = min(clip_s, float(pm["clip"]["processed_until_s"]) + 1 / 6)
-    r_end = min(clip_s, float(rm["clip"]["processed_until_s"]) + 1 / 6)
+    runs = {"ppo": ppo_run, "round_robin": rr_run, **({"lqf": lqf_run} if lqf_run else {})}
+    man = {m: load_manifest(r) for m, r in runs.items()}
+    rows = {m: load_trace(r) for m, r in runs.items()}
+    end = {m: min(clip_s, float(man[m]["clip"]["processed_until_s"]) + 1 / 6) for m in runs}
+    pm = man["ppo"]
 
     init_arms = _arms(pm["initial_signal"]["green_at_t0"])
     # The phase that serves exactly the initially green arm(s) (West -> EW-protected).
     init_phase = next((p for p, arms in pm["topology"]["phase_green_arms"].items()
                        if _arms(arms) == init_arms), None)
-    pdec = [r for r in prow if r["decision_point"]]
-    psegs = ppo_segments(pdec, p_end, init_arms, init_phase, yellow, all_red)
-    rsegs = round_robin_segments(r_end)
+    segs = {"round_robin": round_robin_segments(end["round_robin"])}
+    for m in ("ppo", "lqf"):
+        if m in runs:
+            decs = [r for r in rows[m] if r["decision_point"]]
+            segs[m] = signal_segments(decs, end[m], init_arms, init_phase, yellow, all_red)
 
     ck = pm["checkpoint"]
     provisional = not is_aligned(ck["reward_label"])
-    # The newer run's own timestamp, not the wall clock: reruns stay byte-identical.
-    generated = max(pm["created_at"], rm["created_at"])
+    # The newest run's own timestamp, not the wall clock: reruns stay byte-identical.
+    generated = max(m["created_at"] for m in man.values())
     common = {"generatedAt": generated, "clipS": clip_s, "calibration": pm["calibration_status"],
               "openLoop": True}
-    ppo_tl = {**common, "mode": "ppo", "run": ppo_run.name, "provisional": provisional,
-              "rewardLabel": ck["reward_label"], "processedS": round(p_end, 2),
-              "timeline": to_ui_decisions(psegs, prow), "series": series(prow, p_end)}
-    rr_tl = {**common, "mode": "round_robin", "run": rr_run.name, "signalTiming": ASSUMED_LABEL,
-             "processedS": round(r_end, 2),
-             "timeline": to_ui_decisions(rsegs, rrow), "series": series(rrow, r_end)}
+
+    def timeline(m, extra):
+        return {**common, "mode": m, "run": runs[m].name, **extra, "processedS": round(end[m], 2),
+                "timeline": to_ui_decisions(segs[m], rows[m]), "series": series(rows[m], end[m])}
+
+    files = {
+        "ppo_timeline.json": timeline("ppo", {"provisional": provisional, "rewardLabel": ck["reward_label"]}),
+        "round_robin_timeline.json": timeline("round_robin", {"signalTiming": ASSUMED_LABEL,
+                                                              "cycle": round_robin_cycle()}),
+    }
+    if "lqf" in runs:
+        files["lqf_timeline.json"] = timeline("lqf", {"intervalS": man["lqf"]["cadence"]["decision_interval_s"],
+                                                      "rule": man["lqf"]["controller"]["rule"],
+                                                      "caveat": LQF_CAVEAT})
 
     observed = {
         **common, "label": OBSERVED_LABEL,
         "note": "Open-loop replay of recorded footage: the signal decisions do not change the video, so "
                 "these numbers describe what each controller decided on the same traffic, not which one "
                 "moves traffic better. Perception is uncalibrated (pixel-based speeds; rough queue counts).",
-        "perception": perception_summary(prow, pm),
-        "ppo": {**controller_metrics(prow, pm, psegs, "ppo"), "run": ppo_run.name,
+        "perception": perception_summary(rows["ppo"], pm),
+        "ppo": {**controller_metrics(rows["ppo"], pm, segs["ppo"], "ppo"), "run": ppo_run.name,
                 "provisional": provisional, "rewardLabel": ck["reward_label"]},
-        "roundRobin": {**controller_metrics(rrow, rm, rsegs, "round_robin"), "run": rr_run.name},
+        "roundRobin": {**controller_metrics(rows["round_robin"], man["round_robin"], segs["round_robin"],
+                                            "round_robin"), "run": rr_run.name, "cycle": round_robin_cycle()},
+        "lqf": ({**controller_metrics(rows["lqf"], man["lqf"], segs["lqf"], "lqf"), "run": lqf_run.name,
+                 "intervalS": man["lqf"]["cadence"]["decision_interval_s"], "caveat": LQF_CAVEAT}
+                if "lqf" in runs else None),
     }
-    sim = simulation_metrics(cfg, pm["ppo_repo"]["commit"])
+    sim = simulation_metrics(cfg, pm["ppo_repo"]["commit"], replay_governor=pm["controller"]["governor"])
     model_file = ck.get("file") or Path(ck["path"]).name
     dep = pm.get("deployed_model")
     repro = pm.get("reproducibility", {})
+    overrides = [{"field": o["field"], "stored": o["stored"], "used": o["used"]}
+                 for o in pm.get("overrides", []) if o["stored"] != o["used"]]
     run_info = {
         "generatedAt": generated,
+        "node": cfg.get("node_id"),
+        "modes": {"ppo": True, "lqf": "lqf" in runs, "round_robin": True},
         "modelFile": model_file,
         "modelDisplay": model_display(model_file, ck["reward_label"], dep),
         "modelSha256": ck["sha256"],
@@ -534,25 +660,31 @@ def build(cfg: dict, ppo_run: Path, rr_run: Path) -> dict:
         "ppoCommit": pm["ppo_repo"]["commit"],
         "bridgeCommit": repro.get("bridge_git", {}).get("commit"),
         "bridgeDirtyAtRun": repro.get("bridge_git", {}).get("bridge_dirty"),
+        "lqfBridgeCommit": (man["lqf"].get("reproducibility", {}).get("bridge_git", {}).get("commit")
+                            if "lqf" in runs else None),
         "converterSha256": converter_sha256(),
         "configSha256": repro.get("config_sha256"),
         "seeds": {"seed": repro.get("seed"), "seeded": repro.get("seeded"), "torchThreads": repro.get("torch_threads"),
                   "policyAction": repro.get("policy_action")},
-        "overrides": [{"field": o["field"], "stored": o["stored"], "used": o["used"]}
-                      for o in pm.get("overrides", []) if o["stored"] != o["used"]],
+        "overrides": overrides,
+        "cadenceNote": cadence_note(overrides),
+        "cameras": camera_inputs(pm),
         "calibration": pm["calibration_status"],
         "signalTimingLabel": ASSUMED_LABEL,
         "decisionIntervalS": pm["cadence"]["decision_interval_s"],
-        "runs": {"ppo": ppo_run.name, "roundRobin": rr_run.name},
-        "processedS": {"ppo": round(p_end, 2), "roundRobin": round(r_end, 2)},
+        "lqfIntervalS": man["lqf"]["cadence"]["decision_interval_s"] if "lqf" in runs else None,
+        "clipS": clip_s,
+        "runs": {"ppo": ppo_run.name, "roundRobin": rr_run.name, "lqf": lqf_run.name if lqf_run else None},
+        "processedS": {"ppo": round(end["ppo"], 2), "roundRobin": round(end["round_robin"], 2),
+                       "lqf": round(end["lqf"], 2) if "lqf" in runs else None},
         "governor": pm["controller"]["governor"],
         "legalMask": pm["controller"]["legal_mask"],
         "untrainedInputs": pm["controller"]["untrained_inputs"],
         "packageVersions": {"python": pm.get("python"), **pm.get("versions", {})},
         "deviceStatus": "placeholder (no device connected)",
+        "failsafe": "n/a (recorded replay, no device)",
     }
-    files = {"ppo_timeline.json": ppo_tl, "round_robin_timeline.json": rr_tl,
-             "observed_metrics.json": observed, "simulation_metrics.json": sim, "run_info.json": run_info}
+    files.update({"observed_metrics.json": observed, "simulation_metrics.json": sim, "run_info.json": run_info})
     assert_no_local_paths(files)
     return files
 
@@ -586,23 +718,34 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ppo-run", type=Path)
     ap.add_argument("--rr-run", type=Path)
+    ap.add_argument("--lqf-run", type=Path)
     ap.add_argument("--allow-partial", action="store_true", help="accept runs shorter than the clip")
-    ap.add_argument("--out", type=Path, default=None, help="default: <ui>/public/data")
+    ap.add_argument("--out", type=Path, default=None, help="default: <ui>/public/data/nodes/<node_id>")
     args = ap.parse_args(argv)
     cfg = load_config()
     clip_s = float(cfg["video"]["duration_s"])
     out_runs = BRIDGE_DIR / "out"
     ppo_run = args.ppo_run or latest_run(out_runs, "ppo", clip_s, args.allow_partial)
     rr_run = args.rr_run or latest_run(out_runs, "round_robin", clip_s, args.allow_partial)
-    files = build(cfg, ppo_run, rr_run)
-    out = args.out or ui_path(cfg["ui_data_dir"])
+    lqf_run = args.lqf_run
+    if lqf_run is None:
+        try:
+            lqf_run = latest_run(out_runs, "lqf", clip_s, args.allow_partial)
+        except SystemExit as exc:
+            # Never invented: without a real LQF run the UI shows the mode as unavailable.
+            print(f"[convert] WARNING: {exc}; LQF is marked unavailable")
+    files = build(cfg, ppo_run, rr_run, lqf_run)
+    out = args.out or node_data_dir(cfg)
     out.mkdir(parents=True, exist_ok=True)
+    stale = out / "lqf_timeline.json"
+    if "lqf_timeline.json" not in files and stale.exists():
+        stale.unlink()
     for name, data in files.items():
         (out / name).write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"[convert] wrote {out / name}")
     info = files["run_info.json"]
-    print(f"[convert] model={info['modelFile']} reward={info['rewardLabel']} provisional={info['provisional']} "
-          f"runs={info['runs']}")
+    print(f"[convert] node={info['node']} model={info['modelFile']} reward={info['rewardLabel']} "
+          f"provisional={info['provisional']} runs={info['runs']}")
     return 0
 
 

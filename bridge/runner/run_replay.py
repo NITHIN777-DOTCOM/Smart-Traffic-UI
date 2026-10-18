@@ -178,6 +178,16 @@ def main(argv=None) -> int:
     run_dir = run_dir.resolve()
     run_dir.mkdir(parents=True, exist_ok=False)
     replay_path, replay, calib = build_replay_config(cfg, run_dir)
+    config_files = {
+        "bridge/config/bridge.yaml": CONFIG_PATH,
+        "bridge/config/replay_tjunction.yaml": BRIDGE_DIR / "config" / "replay_tjunction.yaml",
+        "bridge/config/calibration.yaml": BRIDGE_DIR / "config" / "calibration.yaml",
+        "bridge/data/assumed_signals.csv": ui_path(cfg["assumed_signals_csv"]),
+        "resolved_replay_config.yaml": replay_path,
+        f"{cfg.get('ppo_app_subdir', 'smart_traffic_ppo')}/{replay['camera_config']}": app / replay["camera_config"],
+    }
+    # Hashed now, not at the end: a file edited mid-run must not be recorded as the one used.
+    config_sha256 = {k: file_sha256(p) for k, p in config_files.items()}
     os.chdir(run_dir)  # anything a library drops in the CWD lands in our run folder
 
     adjacency = np.asarray(replay["adjacency"], dtype=np.float32)
@@ -495,14 +505,6 @@ def main(argv=None) -> int:
             versions[name] = md.version(name)
         except md.PackageNotFoundError:
             versions[name] = None
-    config_files = {
-        "bridge/config/bridge.yaml": CONFIG_PATH,
-        "bridge/config/replay_tjunction.yaml": BRIDGE_DIR / "config" / "replay_tjunction.yaml",
-        "bridge/config/calibration.yaml": BRIDGE_DIR / "config" / "calibration.yaml",
-        "bridge/data/assumed_signals.csv": ui_path(cfg["assumed_signals_csv"]),
-        "resolved_replay_config.yaml": replay_path,
-        f"{cfg.get('ppo_app_subdir', 'smart_traffic_ppo')}/{replay['camera_config']}": app / replay["camera_config"],
-    }
     manifest = {
         "mode": args.mode,
         "label": args.label,
@@ -526,7 +528,7 @@ def main(argv=None) -> int:
                             "checkpoint_from_manifest": not args.checkpoint} if selected else None),
         "overrides": config_overrides,
         "reproducibility": {**seeds, "bridge_git": git_at_start,
-                            "config_sha256": {k: file_sha256(p) for k, p in config_files.items()},
+                            "config_sha256": config_sha256,
                             "platform": platform.platform()},
         "ppo_repo": {"path": str(ppo_env.ppo_app(cfg)), "commit": head, "pinned_commit": cfg.get("ppo_commit"),
                      "git_status_clean": True},

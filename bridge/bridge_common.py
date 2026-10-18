@@ -38,6 +38,11 @@ def ui_path(rel: str | Path) -> Path:
     return p if p.is_absolute() else (UI_ROOT / p)
 
 
+def node_data_dir(cfg: dict) -> Path:
+    """public/data/nodes/<node_id>/: each junction's UI data lives in its own folder."""
+    return ui_path(cfg["ui_data_dir"]) / "nodes" / cfg["node_id"]
+
+
 def ppo_repo(cfg: dict) -> Path:
     return Path(cfg["ppo_repo"]).resolve()
 
