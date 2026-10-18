@@ -1,0 +1,257 @@
+.network-page {
+  gap: 24px;
+}
+
+.network-map {
+  padding: 12px;
+  overflow: hidden;
+}
+
+.network-map svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* ---------- Roads, same look as the Live Junction page ---------- */
+
+.net-road {
+  fill: var(--road);
+}
+
+.net-box {
+  fill: var(--road);
+  stroke: var(--sidewalk);
+  stroke-width: 2;
+}
+
+.net-lane {
+  stroke: var(--lane-mark);
+  stroke-width: 2;
+  stroke-dasharray: 14 12;
+  opacity: 0.6;
+}
+
+.net-stop {
+  stroke: var(--stop-line);
+  stroke-width: 3;
+}
+
+/* Neighbour data sharing is a design, not a system: a faint moving pulse. */
+.net-pulse {
+  stroke: var(--accent-light);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 2 46;
+  opacity: 0.55;
+  animation: net-pulse 2.4s linear infinite;
+}
+
+@keyframes net-pulse {
+  to {
+    stroke-dashoffset: -48;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .net-pulse {
+    animation: none;
+  }
+}
+
+.net-link-label {
+  fill: var(--muted);
+  font-size: 13px;
+}
+
+/* ---------- Live node ---------- */
+
+.net-node-link {
+  cursor: pointer;
+}
+
+.net-focus {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 3;
+}
+
+.net-node-link:hover .net-focus {
+  stroke: var(--border);
+}
+
+.net-node-link:focus {
+  outline: none;
+}
+
+.net-node-link:focus-visible .net-focus {
+  stroke: var(--accent-light);
+}
+
+.net-node-title {
+  fill: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.net-arm-label {
+  fill: var(--text);
+  font-size: 13px;
+}
+
+.net-mode {
+  fill: var(--accent-light);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.net-head {
+  fill: #0e0e0e;
+  stroke: var(--border);
+}
+
+.net-lamp {
+  opacity: 0.22;
+}
+
+.net-lamp.lit {
+  opacity: 1;
+}
+
+.net-lamp-red {
+  fill: var(--sig-red);
+}
+
+.net-lamp-yellow {
+  fill: var(--sig-yellow);
+}
+
+.net-lamp-green {
+  fill: var(--sig-green);
+}
+
+/* ---------- Planned nodes: greyed, never any traffic ---------- */
+
+.net-planned {
+  cursor: pointer;
+}
+
+.net-planned:focus {
+  outline: none;
+}
+
+.net-planned-box {
+  fill: var(--card);
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+}
+
+.net-planned:hover .net-planned-box,
+.net-planned:focus-visible .net-planned-box {
+  stroke: var(--accent-light);
+}
+
+.net-planned-id {
+  fill: var(--muted);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.net-planned-label {
+  fill: var(--muted);
+  font-size: 13px;
+}
+
+.planned-panel {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.planned-panel h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.planned-panel h2:focus {
+  outline: none;
+}
+
+/* ---------- Node cards ---------- */
+
+.node-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.node-card {
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.node-card.planned {
+  border-style: dashed;
+}
+
+.node-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.node-card-head h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.node-card p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.planned-pill {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.node-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.map-hint {
+  display: none;
+  margin: 0 4px 8px;
+  font-size: 13px;
+}
+
+/* Phones: keep the map readable and let it pan inside its card (the page itself never scrolls sideways). */
+@media (max-width: 640px) {
+  .network-map {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .network-map svg {
+    min-width: 760px;
+  }
+
+  .map-hint {
+    display: block;
+    position: sticky;
+    left: 0;
+    width: max-content;
+    max-width: calc(100vw - 64px);
+  }
+}

@@ -1,0 +1,99 @@
+import { useEffect, useState } from 'react'
+import { UI_CONFIG } from '../config/ui'
+import type { Arm } from './types'
+
+/** Root of the static data: nodes.json plus one folder per live node. */
+export const DATA_ROOT = import.meta.env.VITE_STATIC_DATA_URL ?? `${import.meta.env.BASE_URL}data/`
+
+export type NodeStatus = 'live' | 'planned'
+
+export interface Neighbour {
+  id: string
+  /** This node's arm that leads to the neighbour. */
+  viaArm: Arm
+  /** The neighbour's arm at the other end. */
+  theirArm: Arm
+}
+
+export interface NodeDef {
+  id: string
+  name: string
+  description: string
+  status: NodeStatus
+  /** Grid units: x to the right, y down. */
+  position: { x: number; y: number }
+  arms: Arm[]
+  /** Folder under the data root with this node's recorded runs; null for a planned node. */
+  dataDir: string | null
+  neighbours: Neighbour[]
+  /** Optional Pi gateway for this node (VITE_DATA_SOURCE=api). */
+  apiBaseUrl?: string
+}
+
+export interface Network {
+  name: string
+  defaultNode: string
+  links: { label: string; status: string }
+  nodes: NodeDef[]
+}
+
+export interface Link {
+  a: NodeDef
+  aArm: Arm
+  b: NodeDef
+  bArm: Arm
+}
+
+let cached: Promise<Network> | null = null
+
+/** nodes.json, fetched once. */
+export function loadNetwork(): Promise<Network> {
+  if (!cached) {
+    cached = fetch(`${DATA_ROOT}${UI_CONFIG.nodesFile}`).then(async (res) => {
+      if (!res.ok) throw new Error(`Could not load ${UI_CONFIG.nodesFile}: ${res.status}`)
+      return (await res.json()) as Network
+    })
+    cached.catch(() => {
+      cached = null // allow a retry on the next call
+    })
+  }
+  return cached
+}
+
+/** Every neighbour pair once, from the nodes' neighbour lists. */
+export function networkLinks(net: Network): Link[] {
+  const byId = new Map(net.nodes.map((n) => [n.id, n]))
+  const seen = new Set<string>()
+  const out: Link[] = []
+  for (const a of net.nodes) {
+    for (const nb of a.neighbours) {
+      const b = byId.get(nb.id)
+      const key = [a.id, b?.id].sort().join('|')
+      if (!b || seen.has(key)) continue
+      seen.add(key)
+      out.push({ a, aArm: nb.viaArm, b, bArm: nb.theirArm })
+    }
+  }
+  return out
+}
+
+export function useNetwork(): { network: Network | null; error: string | null } {
+  const [network, setNetwork] = useState<Network | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    loadNetwork().then(
+      (n) => live && setNetwork(n),
+      (e: Error) => live && setError(e.message),
+    )
+    return () => {
+      live = false
+    }
+  }, [])
+  return { network, error }
+}
+
+/** "J1 · Chennai T-junction", or just "J0" when a node has no name of its own yet. */
+export function nodeTitle(n: NodeDef): string {
+  return n.name && n.name !== n.id ? `${n.id} · ${n.name}` : n.id
+}

@@ -1,9 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { clock, dataSource } from './index'
+import { clock } from './index'
 import { useMode } from './modeContext'
-import type { Decision, DeviceStatus, Evidence, Metrics, MetricsRange, ModeChange } from './types'
+import { useNode } from './nodeContext'
+import type { Decision, DeviceStatus, Evidence, Metrics, MetricsRange, Mode, ModeChange } from './types'
 
-export { useMode }
+export { useMode, useNode }
 
 export function useClock() {
   return useSyncExternalStore(clock.subscribe, clock.getSnapshot)
@@ -34,25 +35,36 @@ function useResource<T>(load: () => Promise<T>, key: unknown, pollMs?: number) {
 
 export function useStatus() {
   const { version } = useMode()
-  return useResource<DeviceStatus>(() => dataSource.getStatus(), version, 5000)
+  const { source } = useNode()
+  return useResource<DeviceStatus>(() => source.getStatus(), version, 5000)
 }
 
 export function useModeHistory() {
   const { version } = useMode()
-  return useResource<ModeChange[]>(() => dataSource.getModeHistory(), version)
+  const { source } = useNode()
+  return useResource<ModeChange[]>(() => source.getModeHistory(), version)
 }
 
 export function useMetrics(range: MetricsRange) {
-  return useResource<Metrics>(() => dataSource.getMetrics(range), range)
+  const { source } = useNode()
+  return useResource<Metrics>(() => source.getMetrics(range), range)
 }
 
 /** Recorded-run provenance and results (static source only; null otherwise). */
 export function useEvidence() {
-  return useResource<Evidence | null>(() => dataSource.getEvidence(), 'evidence')
+  const { source } = useNode()
+  return useResource<Evidence | null>(() => source.getEvidence(), source)
+}
+
+/** Which modes this node can run (LQF is off until its replay exists). */
+export function useAvailableModes() {
+  const { source } = useNode()
+  return useResource<Record<Mode, boolean>>(() => source.getAvailableModes(), source)
 }
 
 export function useDecision(): Decision | null {
+  const { source } = useNode()
   const [decision, setDecision] = useState<Decision | null>(null)
-  useEffect(() => dataSource.subscribeDecisions(setDecision), [])
+  useEffect(() => source.subscribeDecisions(setDecision), [source])
   return decision
 }

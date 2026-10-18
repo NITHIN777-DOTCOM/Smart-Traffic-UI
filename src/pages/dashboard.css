@@ -250,3 +250,112 @@
   color: var(--sig-yellow);
   white-space: nowrap;
 }
+
+/* ---------- Per-arm charts that grow with playback ---------- */
+
+.live-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.live-charts-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.live-charts-hint {
+  font-size: 13px;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.bins-card .chart-body {
+  position: relative;
+  height: 300px;
+}
+
+.chart-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.arm-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.arm-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--header);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.chart-tooltip-row {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.decisions td.cell-strong {
+  font-weight: 700;
+}
+
+.decisions th[scope='row'] {
+  text-align: left;
+  font-weight: 500;
+}
+
+/* Small tables that should wrap instead of scrolling sideways. */
+.compact-table table {
+  min-width: 0;
+}
+
+.compact-table td .muted {
+  display: block;
+  font-size: 12px;
+}

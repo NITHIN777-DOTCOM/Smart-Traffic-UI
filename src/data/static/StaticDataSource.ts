@@ -1,4 +1,5 @@
 import type { ClipClock } from '../clock'
+import { loadMode, saveMode } from '../modeStorage'
 import { decisionAt } from '../signals'
 import type {
   DataSource,
@@ -9,18 +10,17 @@ import type {
   Mode,
   ModeChange,
   ObservedMetrics,
+  RoundRobinCycle,
   RunInfo,
   SeriesPoint,
   SimulationMetrics,
 } from '../types'
 
 /**
- * Recorded-run backend: replays the bridge's output in public/data/ (written by
- * bridge/convert.py) against the shared clip clock. The Control switch picks the
- * PPO or round-robin timeline; there is no device behind it.
+ * Recorded-run backend for one node: replays the bridge's output in
+ * public/data/nodes/<id>/ (written by bridge/convert.py) against the shared clip clock.
+ * The Control selector picks the PPO, LQF or round-robin timeline; there is no device.
  */
-const DATA_BASE = import.meta.env.VITE_STATIC_DATA_URL ?? `${import.meta.env.BASE_URL}data/`
-const MODE_KEY = 'stc.staticMode'
 /** The series is sampled every 5 s; counts on the feeds follow it. */
 const SERIES_STEP_S = 5
 
@@ -30,35 +30,18 @@ interface TimelineFile {
   processedS: number
   timeline: Decision[]
   series: SeriesPoint[]
+  cycle?: RoundRobinCycle
 }
 
 interface Loaded {
-  timelines: Record<Mode, TimelineFile>
+  timelines: Partial<Record<Mode, TimelineFile>>
   evidence: Evidence
 }
 
-async function getJson<T>(name: string): Promise<T> {
-  const res = await fetch(`${DATA_BASE}${name}`)
+async function getJson<T>(base: string, name: string): Promise<T> {
+  const res = await fetch(`${base}${name}`)
   if (!res.ok) throw new Error(`Could not load ${name}: ${res.status}`)
   return (await res.json()) as T
-}
-
-function loadMode(): Mode {
-  try {
-    const m = localStorage.getItem(MODE_KEY)
-    if (m === 'ppo' || m === 'round_robin') return m
-  } catch {
-    // Storage blocked: fall back to the default.
-  }
-  return 'ppo'
-}
-
-function saveMode(m: Mode): void {
-  try {
-    localStorage.setItem(MODE_KEY, m)
-  } catch {
-    // Not persisted; the mode still applies for this page load.
-  }
 }
 
 /** Latest series point with `t <= time`. */
@@ -68,26 +51,39 @@ function seriesAt(series: SeriesPoint[], time: number): { point: SeriesPoint | u
 }
 
 export class StaticDataSource implements DataSource {
-  private mode: Mode = loadMode()
+  private mode: Mode
+  private readonly scope: string
   private readonly loaded: Promise<Loaded>
   private readonly clock: ClipClock
   private readonly listeners = new Set<() => void>()
-  private history: ModeChange[]
+  private history: ModeChange[] = []
 
-  constructor(clock: ClipClock) {
+  constructor(clock: ClipClock, base: string, nodeId: string) {
     this.clock = clock
-    this.history = [{ at: new Date().toISOString(), to: this.mode, source: 'recorded runs loaded' }]
-    this.loaded = Promise.all([
-      getJson<TimelineFile>('ppo_timeline.json'),
-      getJson<TimelineFile>('round_robin_timeline.json'),
-      getJson<RunInfo>('run_info.json'),
-      getJson<ObservedMetrics>('observed_metrics.json'),
-      getJson<SimulationMetrics>('simulation_metrics.json'),
-    ]).then(([ppo, rr, runInfo, observed, simulation]) => ({
-      timelines: { ppo, round_robin: rr },
-      evidence: { runInfo, observed, simulation, series: { ppo: ppo.series, round_robin: rr.series } },
-    }))
+    this.scope = `static.${nodeId}`
+    this.mode = loadMode(this.scope)
+    this.loaded = this.load(base)
     clock.subscribe(() => this.listeners.forEach((l) => l()))
+  }
+
+  private async load(base: string): Promise<Loaded> {
+    const [runInfo, observed, simulation, ppo, rr] = await Promise.all([
+      getJson<RunInfo>(base, 'run_info.json'),
+      getJson<ObservedMetrics>(base, 'observed_metrics.json'),
+      getJson<SimulationMetrics>(base, 'simulation_metrics.json'),
+      getJson<TimelineFile>(base, 'ppo_timeline.json'),
+      getJson<TimelineFile>(base, 'round_robin_timeline.json'),
+    ])
+    // LQF exists only when its replay ran; nothing is shown for it otherwise.
+    const lqf = runInfo.modes.lqf ? await getJson<TimelineFile>(base, 'lqf_timeline.json') : undefined
+    if (!rr.cycle) throw new Error('round_robin_timeline.json has no cycle')
+    const timelines: Partial<Record<Mode, TimelineFile>> = { ppo, round_robin: rr, ...(lqf ? { lqf } : {}) }
+    if (!timelines[this.mode]) this.mode = 'ppo'
+    this.history = [{ at: new Date().toISOString(), to: this.mode, source: 'recorded runs loaded' }]
+    this.clock.setDuration(runInfo.clipS)
+    const series: Partial<Record<Mode, SeriesPoint[]>> = {}
+    for (const [m, tl] of Object.entries(timelines)) series[m as Mode] = tl.series
+    return { timelines, evidence: { runInfo, observed, simulation, series, cycle: rr.cycle } }
   }
 
   async getMode(): Promise<Mode> {
@@ -96,28 +92,38 @@ export class StaticDataSource implements DataSource {
   }
 
   async setMode(m: Mode): Promise<Mode> {
-    await this.loaded
+    const { timelines } = await this.loaded
+    if (!timelines[m]) throw new Error(`No recorded ${m} run for this junction`)
     if (m === this.mode) return m
     this.history.unshift({ at: new Date().toISOString(), from: this.mode, to: m, source: 'timeline switched here' })
     this.mode = m
-    saveMode(m)
+    saveMode(this.scope, m)
     this.listeners.forEach((l) => l())
     return m
   }
 
+  async getAvailableModes(): Promise<Record<Mode, boolean>> {
+    const { timelines } = await this.loaded
+    return { ppo: !!timelines.ppo, lqf: !!timelines.lqf, round_robin: !!timelines.round_robin }
+  }
+
   /** No device is connected when replaying recorded runs: every value is a placeholder. */
   async getStatus(): Promise<DeviceStatus> {
+    const { evidence } = await this.loaded
     const last = this.history.find((h) => h.from)
     return {
       piOnline: false,
       esp32: false,
-      cameras: 3,
+      cameras: evidence.runInfo.cameras.cameras.length,
+      camerasLabel: evidence.runInfo.cameras.label,
       placeholder: true,
+      failsafe: { active: false, applicable: false, reason: evidence.runInfo.failsafe },
       lastSwitch: last?.from ? { at: last.at, from: last.from, to: last.to } : undefined,
     }
   }
 
   async getModeHistory(): Promise<ModeChange[]> {
+    await this.loaded
     return [...this.history]
   }
 
@@ -126,8 +132,8 @@ export class StaticDataSource implements DataSource {
     let lastKey = ''
     let live = true
     const check = () => {
-      if (!data) return
-      const tl = data.timelines[this.mode]
+      const tl = data?.timelines[this.mode]
+      if (!tl) return
       const t = this.clock.now()
       const d = decisionAt(tl.timeline, t)
       const { point, index } = seriesAt(tl.series, t)
@@ -137,11 +143,14 @@ export class StaticDataSource implements DataSource {
       // Counts follow the 5 s series; the segment itself (timing, arms) is unchanged.
       cb(point ? { ...d, queue: point.queue, vehicles: point.vehicles } : d)
     }
-    this.loaded.then((l) => {
-      if (!live) return
-      data = l
-      check()
-    }, () => {})
+    this.loaded.then(
+      (l) => {
+        if (!live) return
+        data = l
+        check()
+      },
+      () => {},
+    )
     this.listeners.add(check)
     return () => {
       live = false

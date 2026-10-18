@@ -1,25 +1,30 @@
+import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Bar, BarChart, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, Legend, Tooltip, XAxis, YAxis } from 'recharts'
+import { ArmBinsChart } from '../components/ArmBinsChart'
 import { ChartCard } from '../components/charts'
-import { AXIS, GRID, LEGEND, TOOLTIP } from '../components/chartStyle'
-import { useEvidence, useMode } from '../data/hooks'
-import { ARM_LABEL, MODE_LABEL, SIGNAL_LABEL } from '../data/labels'
+import { AXIS, LEGEND, TOOLTIP } from '../components/chartStyle'
+import { ClockControls, ClockScrub } from '../components/ClockControls'
+import { UI_CONFIG, type ChartBinS } from '../config/ui'
+import { binSeries, completedBins, niceAxis, revealBins } from '../data/bins'
+import { useClock, useEvidence, useMode, useNode } from '../data/hooks'
+import { ARM_LABEL, MODE_LABEL, MODE_SHORT, SIGNAL_LABEL } from '../data/labels'
+import { cycleText } from '../data/modeText'
 import { ARMS, formatClock } from '../data/signals'
-import type { Arm, Ci, Evidence, Mode, ObservedController } from '../data/types'
+import { MODES, type Ci, type Evidence, type Mode, type ObservedController, type ObservedLqf } from '../data/types'
 
-const ARM_COLOR: Record<Arm, string> = { west: 'var(--arm-west)', east: 'var(--arm-east)', south: 'var(--arm-south)' }
 const int = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
-const minutes = (t: number) => `${Math.round(t / 60)} min`
 const pct = (f: number) => Math.round(f * 100)
 
 /**
  * Dashboard for recorded runs (static data source). Two strictly separate sections:
- * what our replay runs actually output on the Chennai footage, and the PPO repo's
- * SUMO results, cited from their source files.
+ * what our replay runs actually output on the Chennai footage (following the selected
+ * mode), and the PPO repo's SUMO results, cited from their source files.
  */
 export function EvidenceDashboard() {
   const { data: ev, error } = useEvidence()
   const { mode } = useMode()
+  const { node } = useNode()
 
   return (
     <main className="page dashboard-page">
@@ -29,8 +34,11 @@ export function EvidenceDashboard() {
             <h1>Performance Dashboard</h1>
             {mode && <span className="pill pill-accent">Currently replaying: {MODE_LABEL[mode]}</span>}
           </div>
-          <p>Recorded Chennai T-junction footage, replayed through the PPO repo's perception and policy</p>
+          <p>
+            {node.id} · {node.name}: recorded footage, replayed through the PPO repo&apos;s perception and each controller
+          </p>
         </div>
+        <ClockControls />
       </div>
       {error && <p className="error-text">Could not load the recorded runs: {error}</p>}
       {!ev ? !error && <p className="muted">Loading recorded runs…</p> : <Body ev={ev} mode={mode ?? 'ppo'} />}
@@ -50,9 +58,10 @@ function Body({ ev, mode }: { ev: Evidence; mode: Mode }) {
           <span className="muted model-meta">
             {info.deployment ? `${info.deployment.scenario} entry of ${info.deployment.manifest} · ` : ''}
             reward {info.rewardLabel} · PPO repo <span className="num">{info.ppoCommit.slice(0, 7)}</span> · governor{' '}
-            {info.governor} · legal mask {info.legalMask} · untrained inputs {info.untrainedInputs} · decision every{' '}
-            {info.decisionIntervalS} s · camera calibration {info.calibration}
+            {info.governor} · legal mask {info.legalMask} · untrained inputs {info.untrainedInputs} · camera calibration{' '}
+            {info.calibration}
           </span>
+          {info.cadenceNote && <span className="muted model-meta">{info.cadenceNote}</span>}
         </div>
         {info.provisional && <span className="provisional-badge">{info.provisionalLabel}</span>}
       </section>
@@ -62,87 +71,62 @@ function Body({ ev, mode }: { ev: Evidence; mode: Mode }) {
   )
 }
 
+/** The observed block for one mode (LQF is null until its run exists). */
+function controllerFor(ev: Evidence, m: Mode): ObservedController | ObservedLqf | null {
+  const o = ev.observed
+  return m === 'ppo' ? o.ppo : m === 'lqf' ? o.lqf : o.roundRobin
+}
+
 function Observed({ ev, mode }: { ev: Evidence; mode: Mode }) {
   const o = ev.observed
-  const ppo = o.ppo
-  const rr = o.roundRobin
+  const modes = MODES.filter((m) => controllerFor(ev, m))
+  const c = controllerFor(ev, mode) ?? o.ppo
   const tracks = ARMS.reduce((n, a) => n + (o.perception[a].uniqueTracks ?? 0), 0)
-  const durations = Object.entries(ppo.durationRequestsS ?? {}).map(([s, n]) => ({ s: `${s} s`, n }))
-  const topDuration = [...durations].sort((a, b) => b.n - a.n)[0]
-  const rules = Object.entries(ppo.governorRules ?? {})
   const shareRows = ARMS.flatMap((arm) =>
-    (
-      [
-        ['PPO', ppo],
-        ['RR', rr],
-      ] as const
-    ).map(([who, c]) => ({
-      label: `${ARM_LABEL[arm]} · ${who}`,
-      green: pct(c.share[arm].green),
-      yellow: pct(c.share[arm].yellow),
-      red: 100 - pct(c.share[arm].green) - pct(c.share[arm].yellow),
-    })),
+    modes.map((m) => {
+      const s = controllerFor(ev, m)!.share[arm]
+      return { label: `${ARM_LABEL[arm]} · ${MODE_SHORT[m]}`, green: pct(s.green), yellow: pct(s.yellow), red: 100 - pct(s.green) - pct(s.yellow) }
+    }),
   )
-  const series = ev.series[mode].map((p) => ({ t: p.t, ...p.vehicles, q_west: p.queue.west, q_east: p.queue.east, q_south: p.queue.south }))
+  const interval = mode === 'lqf' ? ev.runInfo.lqfIntervalS : mode === 'ppo' ? ev.runInfo.decisionIntervalS : null
+  const worstRed = ARMS.reduce((best, a) => (c.longestRed[a].s > c.longestRed[best].s ? a : best), ARMS[0])
 
   return (
     <section aria-labelledby="observed-h" className="evidence-section">
       <div className="section-head">
-        <h2 id="observed-h">{o.label}</h2>
+        <h2 id="observed-h">
+          {o.label} · {MODE_LABEL[mode]}
+        </h2>
         <p className="muted">{o.note}</p>
       </div>
 
       <div className="kpi-grid">
-        <Kpi label="PPO decisions" value={int.format(ppo.decisions)} sub={`one every ${ev.runInfo.decisionIntervalS} s over ${formatClock(ppo.durationS)}`} />
+        <Kpi
+          label={mode === 'round_robin' ? 'Greens in the cycle' : mode === 'lqf' ? 'LQF checks' : 'PPO decisions'}
+          value={int.format(c.decisions)}
+          sub={interval ? `one every ${interval} s over ${formatClock(c.durationS)}` : `${cycleText(ev.cycle)}`}
+        />
         <Kpi
           label="Signal switches"
-          value={`${int.format(ppo.switchesPerH)} /h`}
-          sub={`PPO: ${ppo.switches} switches, ${ppo.extensions ?? 0} extensions · round robin ${int.format(rr.switchesPerH)} /h (assumed timing)`}
+          value={`${int.format(c.switchesPerH)} /h`}
+          sub={`${c.switches} switches${c.extensions !== undefined ? `, ${c.extensions} extensions` : ''} over ${formatClock(c.durationS)}`}
         />
+        <ModeKpi ev={ev} mode={mode} />
         <Kpi
-          label="Governor overrides"
-          value={`${ppo.governorOverrides ?? 0} / ${ppo.decisions}`}
-          sub={rules.length ? rules.map(([r, n]) => `${r.replace(/_/g, ' ')} ×${n}`).join(', ') : 'no rule fired'}
+          label="Longest red"
+          value={`${Math.round(c.longestRed[worstRed].s)} s`}
+          sub={`${ARM_LABEL[worstRed]}${c.longestRed[worstRed].censored ? ', runs into the clip edge' : ''} · per arm below`}
         />
-        <Kpi label="Vehicles tracked" value={int.format(tracks)} sub="unique track IDs, 3 feeds (same footage for both modes)" />
-        <Kpi
-          label="Model duration requests"
-          value={topDuration ? topDuration.s : '—'}
-          sub="most frequent request · logged only, timing is the fixed cadence"
-        />
+        <Kpi label="Vehicles tracked" value={int.format(tracks)} sub="unique track IDs, 3 feeds (same footage for every mode)" />
       </div>
 
+      <LiveCharts ev={ev} mode={mode} />
+
       <div className="chart-grid">
-        <ChartCard title="Vehicles in view per arm" sub="Detections per frame, 5 s means">
-          <LineChart data={series} margin={{ top: 8, right: 16, bottom: 0, left: -8 }}>
-            {GRID}
-            <XAxis dataKey="t" {...AXIS} tickFormatter={minutes} type="number" domain={[0, o.clipS]} />
-            <YAxis {...AXIS} />
-            <Tooltip {...TOOLTIP} cursor={{ stroke: 'var(--muted)' }} labelFormatter={(t) => formatClock(Number(t))} />
-            <Legend {...LEGEND} />
-            {ARMS.map((a) => (
-              <Line key={a} isAnimationActive={false} dataKey={a} name={ARM_LABEL[a]} stroke={ARM_COLOR[a]} strokeWidth={2} dot={false} />
-            ))}
-          </LineChart>
-        </ChartCard>
-
-        <ChartCard title="Queue estimate per arm" sub="Stopped inbound vehicles, rough (uncalibrated)">
-          <LineChart data={series} margin={{ top: 8, right: 16, bottom: 0, left: -8 }}>
-            {GRID}
-            <XAxis dataKey="t" {...AXIS} tickFormatter={minutes} type="number" domain={[0, o.clipS]} />
-            <YAxis {...AXIS} />
-            <Tooltip {...TOOLTIP} cursor={{ stroke: 'var(--muted)' }} labelFormatter={(t) => formatClock(Number(t))} />
-            <Legend {...LEGEND} />
-            {ARMS.map((a) => (
-              <Line key={a} isAnimationActive={false} dataKey={`q_${a}`} name={ARM_LABEL[a]} stroke={ARM_COLOR[a]} strokeWidth={2} dot={false} />
-            ))}
-          </LineChart>
-        </ChartCard>
-
-        <ChartCard title="Signal time share per arm" sub="PPO vs round robin (assumed timing), % of the clip">
+        <ChartCard title="Signal time share per arm" sub={`${modes.map((m) => MODE_SHORT[m]).join(' / ')} · % of the clip`}>
           <BarChart data={shareRows} layout="vertical" margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
             <XAxis type="number" {...AXIS} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} />
-            <YAxis type="category" dataKey="label" {...AXIS} width={92} />
+            <YAxis type="category" dataKey="label" {...AXIS} width={96} />
             <Tooltip {...TOOLTIP} formatter={(v) => `${v}%`} />
             <Legend {...LEGEND} />
             {(['green', 'yellow', 'red'] as const).map((s) => (
@@ -150,21 +134,40 @@ function Observed({ ev, mode }: { ev: Evidence; mode: Mode }) {
             ))}
           </BarChart>
         </ChartCard>
-
-        <ChartCard title="Model duration requests" sub="Green time the policy asked for at each decision (not applied)">
-          <BarChart data={durations} margin={{ top: 8, right: 16, bottom: 0, left: -8 }}>
-            {GRID}
-            <XAxis dataKey="s" {...AXIS} />
-            <YAxis {...AXIS} allowDecimals={false} />
-            <Tooltip {...TOOLTIP} />
-            <Bar isAnimationActive={false} dataKey="n" name="Decisions" fill="var(--accent)" radius={[4, 4, 0, 0]} />
-          </BarChart>
-        </ChartCard>
+        <LongestRedTable ev={ev} modes={modes} />
       </div>
 
-      {mode === 'ppo' ? <PpoLog c={ppo} /> : <RoundRobinNote c={rr} label={ev.runInfo.signalTimingLabel} />}
+      {mode === 'ppo' && <PpoLog c={o.ppo} />}
+      {mode === 'lqf' && o.lqf && <LqfLog c={o.lqf} />}
+      {mode === 'round_robin' && <RoundRobinNote c={o.roundRobin} ev={ev} />}
     </section>
   )
+}
+
+function ModeKpi({ ev, mode }: { ev: Evidence; mode: Mode }) {
+  const o = ev.observed
+  if (mode === 'ppo') {
+    const rules = Object.entries(o.ppo.governorRules ?? {})
+    return (
+      <Kpi
+        label="Governor overrides"
+        value={`${o.ppo.governorOverrides ?? 0} / ${o.ppo.decisions}`}
+        sub={rules.length ? rules.map(([r, n]) => `${r.replace(/_/g, ' ')} ×${n}`).join(', ') : 'no rule fired'}
+      />
+    )
+  }
+  if (mode === 'lqf' && o.lqf) {
+    const wins = o.lqf.winnerArms
+    const top = ARMS.reduce((best, a) => ((wins[a] ?? 0) > (wins[best] ?? 0) ? a : best), ARMS[0])
+    return (
+      <Kpi
+        label="Longest queue, most often"
+        value={`${ARM_LABEL[top]} ×${wins[top] ?? 0}`}
+        sub={`${ARMS.map((a) => `${ARM_LABEL[a]} ${wins[a] ?? 0}`).join(' · ')} · ${o.lqf.ties} ties · no model, no governor`}
+      />
+    )
+  }
+  return <Kpi label="Cycle" value={`${ev.cycle.cycleS} s`} sub={ev.cycle.label} />
 }
 
 function Kpi({ label, value, sub }: { label: string; value: string; sub: string }) {
@@ -174,6 +177,115 @@ function Kpi({ label, value, sub }: { label: string; value: string; sub: string 
       <span className="kpi-value num">{value}</span>
       <span className="kpi-sub muted">{sub}</span>
     </div>
+  )
+}
+
+/** Vehicles and queue per arm for the selected mode, growing with playback. */
+function LiveCharts({ ev, mode }: { ev: Evidence; mode: Mode }) {
+  const [binS, setBinS] = useState<ChartBinS>(UI_CONFIG.chartBinS)
+  const [whole, setWhole] = useState(false)
+  const snap = useClock()
+  const clipS = ev.runInfo.clipS
+  const series = useMemo(() => ev.series[mode] ?? [], [ev, mode])
+  const vehicles = useMemo(() => binSeries(series, 'vehicles', binS, clipS), [series, binS, clipS])
+  const queue = useMemo(() => binSeries(series, 'queueNormalised', binS, clipS), [series, binS, clipS])
+  const visible = completedBins(whole ? null : snap.t, binS, vehicles.length)
+  // New arrays only when a bin completes, so the memoised charts skip the clock ticks between.
+  const shownVehicles = useMemo(() => revealBins(vehicles, visible), [vehicles, visible])
+  const shownQueue = useMemo(() => revealBins(queue, visible), [queue, visible])
+  const vehiclesAxis = useMemo(() => niceAxis(vehicles), [vehicles])
+  const queueAxis = useMemo(() => niceAxis(queue), [queue])
+
+  return (
+    <section aria-label="Per-arm charts" className="live-charts">
+      <div className="live-charts-bar">
+        <div role="group" aria-label="Bin size" className="segmented">
+          {UI_CONFIG.chartBinOptions.map((b) => (
+            <button key={b} type="button" className={binS === b ? 'on' : ''} aria-pressed={binS === b} onClick={() => setBinS(b)}>
+              {b} s bins
+            </button>
+          ))}
+        </div>
+        <label className="toggle">
+          <input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} />
+          Show whole clip
+        </label>
+        <span className="muted live-charts-hint">
+          {whole ? 'Every bin of the clip.' : `Drawn up to ${formatClock(visible * binS)}; a bin appears when its ${binS} s window completes.`}
+        </span>
+      </div>
+      <ClockScrub />
+      <div className="chart-grid">
+        <ArmBinsChart
+          title="Vehicles in view per arm"
+          sub={`${MODE_LABEL[mode]} run · detections per frame, mean per ${binS} s bin`}
+          yLabel="vehicles in view"
+          bins={shownVehicles}
+          visible={visible}
+          axis={vehiclesAxis}
+          binS={binS}
+          format={(v) => v.toFixed(1)}
+        />
+        <ArmBinsChart
+          title="Queue estimate per arm (normalised, uncalibrated)"
+          sub={`${MODE_LABEL[mode]} run · StateExtractor queue, mean per ${binS} s bin`}
+          yLabel="normalised queue"
+          bins={shownQueue}
+          visible={visible}
+          axis={queueAxis}
+          binS={binS}
+          format={(v) => v.toFixed(2)}
+        />
+      </div>
+    </section>
+  )
+}
+
+function LongestRedTable({ ev, modes }: { ev: Evidence; modes: Mode[] }) {
+  return (
+    <section className="card decisions compact-table">
+      <div className="chart-head">
+        <h2>Longest red per arm</h2>
+        <span className="muted">unbroken red, seconds</span>
+      </div>
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Arm</th>
+              {modes.map((m) => (
+                <th key={m} scope="col">
+                  {MODE_LABEL[m]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {ARMS.map((a) => (
+              <tr key={a}>
+                <th scope="row">{ARM_LABEL[a]}</th>
+                {modes.map((m) => {
+                  const r = controllerFor(ev, m)!.longestRed[a]
+                  return (
+                    <td key={m} className="num">
+                      {Math.round(r.s)} s
+                      {r.from !== null && r.to !== null && (
+                        <span className="muted">
+                          {' '}
+                          ({formatClock(r.from)}–{formatClock(r.to)}
+                          {r.censored ? ', clip edge' : ''})
+                        </span>
+                      )}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {ev.observed.lqf && <p className="muted note">{ev.observed.lqf.caveat}</p>}
+    </section>
   )
 }
 
@@ -194,7 +306,7 @@ function PpoLog({ c }: { c: ObservedController }) {
               <th scope="col">Applied (after governor)</th>
               <th scope="col">Green arms</th>
               <th scope="col">Result</th>
-              <th scope="col">Asked for</th>
+              <th scope="col">Asked for (logged)</th>
             </tr>
           </thead>
           <tbody>
@@ -207,7 +319,7 @@ function PpoLog({ c }: { c: ObservedController }) {
                   {d.override && <span className="muted"> · override{d.rule ? ` (${d.rule.replace(/_/g, ' ')})` : ''}</span>}
                 </td>
                 <td>{d.greenArms.map((a) => ARM_LABEL[a]).join(' + ')}</td>
-                <td>{d.switch ? 'Switch (3 s yellow + 2 s all-red)' : 'Extend green'}</td>
+                <td>{d.switch ? 'Switch (yellow + all-red)' : 'Extend green'}</td>
                 <td className="num">{d.requestedDurationS} s</td>
               </tr>
             ))}
@@ -218,17 +330,67 @@ function PpoLog({ c }: { c: ObservedController }) {
   )
 }
 
-function RoundRobinNote({ c, label }: { c: ObservedController; label: string }) {
+function LqfLog({ c }: { c: ObservedLqf }) {
+  return (
+    <section aria-label="LQF decision log" className="card decisions">
+      <div className="chart-head">
+        <h2>Longest Queue First on the footage</h2>
+        <span className="muted num">
+          {c.decisionLog.length} checks · PPO repo&apos;s movement-group LQF agrees on {c.repoLqfAgrees}
+        </span>
+      </div>
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Clip time</th>
+              {ARMS.map((a) => (
+                <th key={a} scope="col">
+                  {ARM_LABEL[a]} queue
+                </th>
+              ))}
+              <th scope="col">Longest</th>
+              <th scope="col">Green arms</th>
+              <th scope="col">Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {c.decisionLog.map((d) => (
+              <tr key={d.t}>
+                <td className="num">{formatClock(d.t)}</td>
+                {ARMS.map((a) => (
+                  <td key={a} className={`num${a === d.winnerArm ? ' cell-strong' : ''}`}>
+                    {d.queues[a].toFixed(2)}
+                  </td>
+                ))}
+                <td>
+                  {ARM_LABEL[d.winnerArm]}
+                  {d.tieRule.startsWith('tie') && <span className="muted"> · {d.tieRule}</span>}
+                </td>
+                <td>{d.greenArms.map((a) => ARM_LABEL[a]).join(' + ')}</td>
+                <td>{d.switch ? 'Switch (yellow + all-red)' : 'Extend green'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted note">
+        Queues are the StateExtractor estimate per arm (normalised, uncalibrated). {c.caveat}
+      </p>
+    </section>
+  )
+}
+
+function RoundRobinNote({ c, ev }: { c: ObservedController; ev: Evidence }) {
   return (
     <section aria-label="Round-robin cycle" className="card decisions">
       <div className="chart-head">
         <h2>Round-robin cycle</h2>
-        <span className="pill assumed-pill">{label}</span>
+        <span className="pill assumed-pill">{ev.cycle.label}</span>
       </div>
       <p className="muted">
-        West → East → South, each 25 s green then 3 s yellow and 2 s all-red (90 s cycle), one arm at a time:{' '}
-        {c.decisions} greens and {c.switches} switches over {formatClock(c.durationS)}. Perception ran on the same footage so
-        the counts above exist for this mode too.
+        {cycleText(ev.cycle)}, one arm at a time: {c.decisions} greens and {c.switches} switches over{' '}
+        {formatClock(c.durationS)}. Perception ran on the same footage so the counts above exist for this mode too.
       </p>
     </section>
   )
@@ -283,12 +445,18 @@ function SimTable({ title, sub, head, children, foot }: { title: string; sub?: s
 function Simulation({ ev }: { ev: Evidence }) {
   const s = ev.simulation
   const commit = s.ppoRepoCommit.slice(0, 7)
+  const episodes = s.protocol.trainSeedCount * s.protocol.evalSeedCount
   return (
     <section aria-labelledby="sim-h" className="evidence-section">
       <div className="section-head">
         <h2 id="sim-h">{s.label}</h2>
         <p className="muted">{s.note}</p>
         <p className="refined-note">{s.refinedNote}</p>
+        {s.governorNote && (
+          <p className="muted">
+            {s.governorNote.text} <span className="source">Source: {s.governorNote.source}</span>
+          </p>
+        )}
       </div>
 
       <section aria-label="Findings" className="card claims">
@@ -303,7 +471,8 @@ function Simulation({ ev }: { ev: Evidence }) {
 
       <SimTable
         title={s.rushHour.title}
-        sub="rush_hour demand. Throughput intervals are 95% bootstrap CIs over 30 episodes."
+        sub={`rush_hour demand. Throughput intervals are 95% bootstrap CIs over ${episodes} episodes.`}
+        foot="Emergency vehicles exist only in SUMO: the camera path has no emergency-vehicle detection."
         head={['Controller', 'Queue ↓', 'Wait ↓', 'Throughput ↑ (95% CI)', 'Emergency wait ↓', 'Source']}
       >
         {s.rushHour.rows.map((r) => (
@@ -323,7 +492,7 @@ function Simulation({ ev }: { ev: Evidence }) {
 
       <SimTable
         title={s.retrain.title}
-        sub="Old = the previous curriculum checkpoints (old reward); new = the aligned-reward models. Paired change: same training and evaluation seed, 95% CI."
+        sub={`Old = the previous curriculum checkpoints (old reward); new = the aligned-reward models, mean of ${s.protocol.trainSeedCount} training seeds. Paired change: same training and evaluation seed, 95% CI.`}
         head={['Scenario', 'Throughput old → new (95% CI)', 'Paired throughput change', 'Queue old → new', 'Wait old → new', 'Decision', 'Source']}
       >
         {s.retrain.rows.map((r) => {
@@ -400,7 +569,8 @@ function Simulation({ ev }: { ev: Evidence }) {
 
       <p className="muted note">
         All numbers: PPO repo commit <span className="num">{commit}</span>. These SUMO results come from the PPO repo&apos;s own
-        evaluation (3 training seeds per model); the replay above uses one of those models (seed 101) on recorded footage.
+        evaluation ({s.protocol.trainSeedCount} training seeds per model); the replay above uses one of those models,{' '}
+        {ev.runInfo.modelFile}, on recorded footage.
       </p>
     </section>
   )

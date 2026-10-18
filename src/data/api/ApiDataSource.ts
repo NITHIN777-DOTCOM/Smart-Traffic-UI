@@ -22,7 +22,7 @@ export class ApiDataSource implements DataSource {
     this.base = base.replace(/\/$/, '')
   }
 
-  // TODO: GET /api/mode → { mode: Mode }
+  // TODO: GET /api/mode → { mode: Mode }   (Mode = 'ppo' | 'lqf' | 'round_robin')
   async getMode(): Promise<Mode> {
     const body = await this.json<{ mode: Mode }>('/api/mode')
     return body.mode
@@ -38,7 +38,8 @@ export class ApiDataSource implements DataSource {
     return body.mode
   }
 
-  // TODO: GET /api/status → DeviceStatus
+  // TODO: GET /api/status → DeviceStatus, including failsafe { active, applicable, reason } once the
+  // ESP32 reports its all-red fail-safe.
   getStatus(): Promise<DeviceStatus> {
     return this.json<DeviceStatus>('/api/status')
   }
@@ -60,6 +61,11 @@ export class ApiDataSource implements DataSource {
   // TODO: metrics endpoint not specified yet — e.g. GET /api/metrics?range=clip|session → Metrics
   getMetrics(range: MetricsRange): Promise<Metrics> {
     return this.json<Metrics>(`/api/metrics?range=${range}`)
+  }
+
+  // TODO: confirm with the Pi service — GET /api/modes → { ppo: boolean, lqf: boolean, round_robin: boolean }
+  getAvailableModes(): Promise<Record<Mode, boolean>> {
+    return this.json<Record<Mode, boolean>>('/api/modes')
   }
 
   // TODO: the Pi gateway has no evidence endpoint yet; recorded-run results come from the static source.

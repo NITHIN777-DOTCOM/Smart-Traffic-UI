@@ -1,0 +1,44 @@
+{
+ "about": "The junction network the UI draws. One entry per junction. A live node needs a dataDir (relative to public/data/) holding the files bridge/convert.py writes; a planned node has none and the UI never shows traffic for it. position is in grid units (x right, y down); neighbours name the arm on each side of the link.",
+ "name": "Chennai corridor",
+ "defaultNode": "J1",
+ "links": {
+  "label": "Neighbour data sharing — design only (paper §7), not implemented",
+  "status": "design"
+ },
+ "nodes": [
+  {
+   "id": "J0",
+   "name": "J0",
+   "description": "West neighbour of J1",
+   "status": "planned",
+   "position": { "x": 0, "y": 0 },
+   "arms": [],
+   "dataDir": null,
+   "neighbours": [{ "id": "J1", "viaArm": "east", "theirArm": "west" }]
+  },
+  {
+   "id": "J1",
+   "name": "Chennai T-junction",
+   "description": "Three recorded camera feeds: West, East and South",
+   "status": "live",
+   "position": { "x": 1, "y": 0 },
+   "arms": ["west", "east", "south"],
+   "dataDir": "nodes/J1/",
+   "neighbours": [
+    { "id": "J0", "viaArm": "west", "theirArm": "east" },
+    { "id": "J2", "viaArm": "east", "theirArm": "west" }
+   ]
+  },
+  {
+   "id": "J2",
+   "name": "J2",
+   "description": "East neighbour of J1",
+   "status": "planned",
+   "position": { "x": 2, "y": 0 },
+   "arms": [],
+   "dataDir": null,
+   "neighbours": [{ "id": "J1", "viaArm": "west", "theirArm": "east" }]
+  }
+ ]
+}

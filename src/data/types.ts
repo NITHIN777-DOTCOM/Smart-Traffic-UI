@@ -1,4 +1,6 @@
-export type Mode = 'ppo' | 'round_robin'
+/** PPO model, Longest Queue First, or the assumed fixed round-robin cycle. */
+export type Mode = 'ppo' | 'lqf' | 'round_robin'
+export const MODES: readonly Mode[] = ['ppo', 'lqf', 'round_robin']
 export type Arm = 'west' | 'east' | 'south'
 export type Signal = 'green' | 'yellow' | 'red'
 
@@ -30,7 +32,19 @@ export interface Decision {
   overrideRule?: string | null
   /** Green time the model asked for. Logged only: timing follows the fixed decision cadence. */
   requestedDurationS?: number
+  /** LQF only: the arm whose queue was longest at the decision, and the queues compared. */
+  winnerArm?: Arm
+  lqfQueues?: Record<Arm, number>
+  tieRule?: string
   source?: string
+}
+
+export interface FailsafeStatus {
+  /** True while the controller holds every arm at red. */
+  active: boolean
+  /** False when there is no device to fail safe (recorded replay). */
+  applicable: boolean
+  reason: string | null
 }
 
 export interface DeviceStatus {
@@ -38,9 +52,12 @@ export interface DeviceStatus {
   ip?: string
   esp32: boolean
   cameras: number
+  /** e.g. "3 cameras + 1 empty input (T-junction)", when the source knows it. */
+  camerasLabel?: string
   lastSwitch?: { at: string; from: Mode; to: Mode }
   /** True when no device is connected and these values are stand-ins. */
   placeholder?: boolean
+  failsafe?: FailsafeStatus
 }
 
 export interface ModeChange {
@@ -80,7 +97,7 @@ export interface Metrics {
   decisions: { ppo: Decision[]; roundRobin: Decision[] }
 }
 
-/** public/data/run_info.json, written by bridge/convert.py. */
+/** public/data/nodes/<id>/run_info.json, written by bridge/convert.py. */
 export interface RunInfo {
   generatedAt: string
   modelFile: string
@@ -107,16 +124,45 @@ export interface RunInfo {
   configSha256: Record<string, string> | null
   seeds: { seed: number | null; seeded: string[] | null; torchThreads: number | null; policyAction: string | null }
   overrides: { field: string; stored: unknown; used: unknown }[]
+  /** "Manifest: phase-end decisions; this replay uses a fixed 30 s interval." */
+  cadenceNote: string | null
+  cameras: { inputs: number; cameras: Arm[]; emptyInputs: string[]; label: string }
   packageVersions: Record<string, string | null>
+  node: string | null
+  /** Which modes have a recorded run (LQF is false until its replay exists). */
+  modes: Record<Mode, boolean>
   calibration: string
   signalTimingLabel: string
   decisionIntervalS: number
-  runs: { ppo: string; roundRobin: string }
-  processedS: { ppo: number; roundRobin: number }
+  lqfIntervalS: number | null
+  clipS: number
+  runs: { ppo: string; roundRobin: string; lqf: string | null }
+  processedS: { ppo: number; roundRobin: number; lqf: number | null }
+  lqfBridgeCommit: string | null
   governor: string
   legalMask: string
   untrainedInputs: string
   deviceStatus: string
+  failsafe: string
+}
+
+/** The assumed round-robin cycle, as written by the bridge (round_robin_timeline.json). */
+export interface RoundRobinCycle {
+  order: Arm[]
+  greenS: number
+  yellowS: number
+  allRedS: number
+  cycleS: number
+  label: string
+  source: string
+}
+
+export interface LongestRed {
+  s: number
+  from: number | null
+  to: number | null
+  /** The spell touches the start or end of the clip, so it may be longer in reality. */
+  censored: boolean
 }
 
 export interface ObservedController {
@@ -126,6 +172,8 @@ export interface ObservedController {
   switches: number
   switchesPerH: number
   share: Record<Arm, Record<Signal, number>>
+  /** Longest unbroken red per arm over the clip. */
+  longestRed: Record<Arm, LongestRed>
   latencyMs: { mean: number; p50: number; p95: number; max: number } | null
   // PPO only
   provisional?: boolean
@@ -149,9 +197,30 @@ export interface ObservedController {
   }[]
   // Round robin only
   signalTiming?: string
+  cycle?: RoundRobinCycle
 }
 
-/** public/data/observed_metrics.json: real outputs of the replay runs. */
+/** LQF's observed block: the same counts plus why each arm won. */
+export interface ObservedLqf extends Omit<ObservedController, 'decisionLog'> {
+  intervalS: number
+  caveat: string
+  phases: Record<string, number>
+  winnerArms: Partial<Record<Arm, number>>
+  ties: number
+  repoLqfAgrees: number
+  decisionLog: {
+    t: number
+    phase: string
+    greenArms: Arm[]
+    winnerArm: Arm
+    queues: Record<Arm, number>
+    switch: boolean
+    tieRule: string
+    repoLqfPhase: string
+  }[]
+}
+
+/** public/data/nodes/<id>/observed_metrics.json: real outputs of the replay runs. */
 export interface ObservedMetrics {
   label: string
   note: string
@@ -162,6 +231,8 @@ export interface ObservedMetrics {
   perception: Record<Arm, { meanInView: number; maxInView: number; uniqueTracks: number | null; meanQueueApprox: number }>
   ppo: ObservedController
   roundRobin: ObservedController
+  /** Null until a full LQF replay exists. */
+  lqf: ObservedLqf | null
 }
 
 /** Mean with a 95% bootstrap CI (lo/hi null when the source gives none). */
@@ -185,11 +256,21 @@ interface GroundTruthArm {
   stranded: Ci
 }
 
-/** public/data/simulation_metrics.json: SUMO results copied from the PPO repo, every row cited. */
+/** public/data/nodes/<id>/simulation_metrics.json: SUMO results copied from the PPO repo, every row cited. */
 export interface SimulationMetrics {
   label: string
   note: string
   refinedNote: string
+  /** "Governor off in the SUMO benchmark; on in the replay." */
+  governorNote: { text: string; source: string } | null
+  protocol: {
+    evalSeeds: string
+    evalSeedCount: number
+    steps: number
+    trainSeeds: number[]
+    trainSeedCount: number
+    source: string
+  }
   ppoRepoCommit: string
   deployedScenario: string
   claims: { text: string; source: string }[]
@@ -270,7 +351,9 @@ export interface Evidence {
   runInfo: RunInfo
   observed: ObservedMetrics
   simulation: SimulationMetrics
-  series: Record<Mode, SeriesPoint[]>
+  /** 5 s series per mode; a mode without a run has none. */
+  series: Partial<Record<Mode, SeriesPoint[]>>
+  cycle: RoundRobinCycle
 }
 
 export interface DataSource {
@@ -284,4 +367,6 @@ export interface DataSource {
   getMetrics(range: MetricsRange): Promise<Metrics>
   /** Recorded-run provenance and results; null for sources without them (mock, api). */
   getEvidence(): Promise<Evidence | null>
+  /** Modes this source can run; a recorded source without an LQF run reports lqf: false. */
+  getAvailableModes(): Promise<Record<Mode, boolean>>
 }

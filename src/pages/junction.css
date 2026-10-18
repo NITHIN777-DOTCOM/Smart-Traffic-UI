@@ -14,29 +14,6 @@
   font-size: 14px;
 }
 
-.time-readout {
-  padding: 12px 16px;
-  border-radius: var(--radius-button-lg);
-  border: 1px solid var(--border);
-  background: var(--card);
-  font-size: 15px;
-}
-
-.scrub input {
-  width: 100%;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* ---------- Junction grid ---------- */
 
 .junction-scroll {
@@ -511,4 +488,9 @@
 
 .decision-meta {
   font-size: 13px;
+}
+
+.lqf-reason {
+  font-size: 14px;
+  line-height: 1.45;
 }

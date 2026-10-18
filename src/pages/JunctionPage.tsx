@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { ClockControls, ClockScrub } from '../components/ClockControls'
 import { DecisionCard } from '../components/junction/DecisionCard'
 import { FeedCard } from '../components/junction/FeedCard'
 import { RoadArm } from '../components/junction/RoadArm'
 import { TrafficEngine, type TrafficInputs } from '../components/junction/traffic'
 import { clock } from '../data'
-import { useClock, useDecision, useEvidence, useMode } from '../data/hooks'
+import { useClock, useDecision, useEvidence, useMode, useNode } from '../data/hooks'
 import { ARM_LABEL, MODE_LABEL } from '../data/labels'
-import { ARMS, formatClock, junctionStateAt } from '../data/signals'
+import { ARMS, junctionStateAt } from '../data/signals'
 import type { Arm, Decision, Signal } from '../data/types'
 import './junction.css'
 
@@ -37,6 +38,7 @@ export function JunctionPage() {
   const snap = useClock()
   const decision = useDecision()
   const { mode } = useMode()
+  const { node } = useNode()
   const { data: evidence } = useEvidence()
   const assumedNote = mode === 'round_robin' && evidence ? evidence.runInfo.signalTimingLabel : undefined
 
@@ -77,47 +79,20 @@ export function JunctionPage() {
       <div className="page-head">
         <div className="page-title">
           <h1>Live Junction</h1>
-          <p>T-junction · each arm shows its camera feed, its signal and its traffic</p>
+          <p>
+            {node.id} · {node.name} · each arm shows its camera feed, its signal and its traffic
+          </p>
         </div>
         <div className="junction-controls">
-          <span className={`pill ${mode === 'ppo' ? 'pill-accent' : ''} mode-pill`}>
+          <span className="pill pill-accent mode-pill">
             {mode ? `${MODE_LABEL[mode]} mode` : 'Loading…'}
           </span>
           {evidence && <span className="pill">Recorded run · open loop</span>}
-          <button
-            type="button"
-            className="btn-icon"
-            aria-label={snap.playing ? 'Pause all feeds' : 'Play all feeds'}
-            onClick={() => clock.toggle()}
-          >
-            {snap.playing ? (
-              <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-                <rect x="3" y="2" width="4" height="14" rx="1" fill="var(--text)" />
-                <rect x="11" y="2" width="4" height="14" rx="1" fill="var(--text)" />
-              </svg>
-            ) : (
-              <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-                <path d="M4 2.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 4 2.5Z" fill="var(--text)" />
-              </svg>
-            )}
-          </button>
-          <span className="time-readout num">
-            {formatClock(snap.t)} / {formatClock(clock.duration)}
-          </span>
+          <ClockControls />
         </div>
       </div>
 
-      <label className="scrub">
-        <span className="visually-hidden">Seek all feeds</span>
-        <input
-          type="range"
-          min={0}
-          max={clock.duration}
-          step={1}
-          value={Math.floor(snap.t)}
-          onChange={(e) => clock.seek(Number(e.target.value))}
-        />
-      </label>
+      <ClockScrub label="Seek all feeds" />
 
       <div className="junction-scroll">
         <div className="junction-grid">
@@ -157,3 +132,4 @@ export function JunctionPage() {
     </main>
   )
 }
+

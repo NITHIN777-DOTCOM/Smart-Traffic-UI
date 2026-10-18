@@ -1,4 +1,5 @@
 import type { ClipClock } from '../clock'
+import { loadMode, saveMode } from '../modeStorage'
 import { decisionAt } from '../signals'
 import type {
   DataSource,
@@ -16,47 +17,31 @@ import {
   CLIP_S,
   CLIP_SEED,
   downsample,
+  longestQueueFirst,
   makeArrivals,
   replay,
   roundRobin,
   SESSION_S,
   SESSION_SEED,
   simulate,
+  type Controller,
   summarise,
 } from './sim'
 
 /** Simulated Pi round-trip plus clearance before a mode switch is confirmed. */
 const SWITCH_LATENCY_MS = 1800
-/** The mock remembers its mode across refreshes, like the real controller would. */
-const MODE_KEY = 'stc.mockMode'
-
-function loadMode(): Mode {
-  try {
-    const m = localStorage.getItem(MODE_KEY)
-    if (m === 'ppo' || m === 'round_robin') return m
-  } catch {
-    // Storage blocked (private window, previews): fall back to the default.
-  }
-  return 'ppo'
-}
-
-function saveMode(m: Mode): void {
-  try {
-    localStorage.setItem(MODE_KEY, m)
-  } catch {
-    // Not persisted; the mode still applies for this page load.
-  }
-}
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
 const delay = <T,>(value: T, ms = 120) => new Promise<T>((r) => setTimeout(() => r(value), ms))
 
 /**
- * Mock backend. PPO mode replays ppo_timeline.json against the shared clip
- * clock; round-robin mode runs the fixed West → East → South cycle.
+ * Mock backend (sample data). PPO mode replays ppo_timeline.json against the shared clip
+ * clock; LQF and round robin run on the mock simulator. It remembers its mode across
+ * refreshes, like the real controller would.
  */
 export class MockDataSource implements DataSource {
-  private mode: Mode = loadMode()
+  private readonly scope: string
+  private mode: Mode
   // Newest first, ending in the current mode.
   private history: ModeChange[] = [
     { at: minutesAgo(4), from: 'round_robin' as const, to: 'ppo' as const, source: 'from this dashboard' },
@@ -68,9 +53,15 @@ export class MockDataSource implements DataSource {
   private readonly listeners = new Set<() => void>()
   private metricsCache = new Map<MetricsRange, Metrics>()
 
-  constructor(clock: ClipClock) {
+  constructor(clock: ClipClock, nodeId: string) {
     this.clock = clock
-    this.timelines = { ppo: ppoTimeline as Decision[], round_robin: buildRoundRobinTimeline() }
+    this.scope = `mock.${nodeId}`
+    this.mode = loadMode(this.scope)
+    this.timelines = {
+      ppo: ppoTimeline as Decision[],
+      lqf: buildTimeline(longestQueueFirst()),
+      round_robin: buildTimeline(roundRobin()),
+    }
     clock.subscribe(() => this.listeners.forEach((l) => l()))
   }
 
@@ -83,7 +74,7 @@ export class MockDataSource implements DataSource {
     await delay(null, SWITCH_LATENCY_MS)
     this.history.unshift({ at: new Date().toISOString(), from: this.mode, to: m, source: 'from this dashboard' })
     this.mode = m
-    saveMode(m)
+    saveMode(this.scope, m)
     this.listeners.forEach((l) => l())
     return m
   }
@@ -95,6 +86,7 @@ export class MockDataSource implements DataSource {
       ip: '192.168.1.42',
       esp32: true,
       cameras: 3,
+      failsafe: { active: false, applicable: true, reason: null },
       lastSwitch: last?.from ? { at: last.at, from: last.from, to: last.to } : undefined,
     })
   }
@@ -126,14 +118,18 @@ export class MockDataSource implements DataSource {
     return delay(m, 250)
   }
 
+  getAvailableModes(): Promise<Record<Mode, boolean>> {
+    return delay({ ppo: true, lqf: true, round_robin: true })
+  }
+
   /** The mock has no recorded runs behind it. */
   getEvidence(): Promise<Evidence | null> {
     return delay(null)
   }
 }
 
-function buildRoundRobinTimeline(): Decision[] {
-  return simulate(roundRobin(), makeArrivals(CLIP_S, CLIP_SEED), CLIP_S, { seed: CLIP_SEED }).decisions
+function buildTimeline(controller: Controller): Decision[] {
+  return simulate(controller, makeArrivals(CLIP_S, CLIP_SEED), CLIP_S, { seed: CLIP_SEED }).decisions
 }
 
 function buildMetrics(range: MetricsRange, clipTimeline: Decision[]): Metrics {

@@ -23,10 +23,12 @@
   --lane-mark: #8a8a8a;
   --stop-line: #e6e6e6;
 
-  /* Per-arm series in the recorded-run charts */
-  --arm-west: #5f9ea0;
-  --arm-east: #c48bd6;
-  --arm-south: #e0a458;
+  /* Per-arm series in the charts. They differ in lightness as well as hue (OKLab L 0.58 /
+     0.68 / 0.86); validated on --card with the dataviz validator: chroma, CVD
+     (worst ΔE 12.2) and normal-vision (23.8) separation and contrast all pass. */
+  --arm-west: #008f8f;
+  --arm-east: #b77be0;
+  --arm-south: #ffc860;
 
   /* Round-robin series in charts */
   --rr-line: #8a8a8a;

@@ -29,6 +29,7 @@ const RANGES: { id: MetricsRange; label: string }[] = [
 /** The mode that isn't running stays visible for comparison, but dimmed. */
 const INACTIVE_OPACITY = 0.4
 
+/** Sample metrics model PPO and round robin only; with LQF selected the PPO sample is shown. */
 const summaryKey = (mode: Mode) => (mode === 'round_robin' ? 'roundRobin' : 'ppo')
 
 export function DashboardPage() {
@@ -39,7 +40,8 @@ export function DashboardPage() {
 function SimulatedDashboard() {
   const [range, setRange] = useState<MetricsRange>('clip')
   const { data: m, error } = useMetrics(range)
-  const { mode } = useMode()
+  const { mode: selected } = useMode()
+  const mode: Mode | null = selected === 'lqf' ? 'ppo' : selected
 
   return (
     <main className="page dashboard-page">
@@ -47,9 +49,12 @@ function SimulatedDashboard() {
         <div className="page-title">
           <div className="dash-title-row">
             <h1>Performance Dashboard</h1>
-            {mode && <span className="pill pill-accent">Currently running: {MODE_LABEL[mode]}</span>}
+            {selected && <span className="pill pill-accent">Currently running: {MODE_LABEL[selected]}</span>}
           </div>
-          <p>PPO model vs round robin on the same three feeds</p>
+          <p>
+            PPO model vs round robin on the same three feeds
+            {selected === 'lqf' ? ' (the sample metrics do not model Longest Queue First)' : ''}
+          </p>
         </div>
         <div className="dash-controls">
           <span className="pill sample-pill">Sample data — metrics to be finalised</span>

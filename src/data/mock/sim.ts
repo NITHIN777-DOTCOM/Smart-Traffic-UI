@@ -89,6 +89,19 @@ export const adaptivePolicy = (): Controller => {
   }
 }
 
+/**
+ * Longest Queue First for the mock: every `intervalS` the arm with the longest queue gets
+ * green (ties: the arm already green, then West, East, South). Same rule as bridge/lqf.py.
+ */
+export const longestQueueFirst = (intervalS = RR_GREEN_S): Controller => ({
+  next(_t, q, last) {
+    const longest = Math.max(...ARMS.map((a) => q[a]))
+    const tied = ARMS.filter((a) => q[a] === longest)
+    const arm = last && tied.includes(last) ? last : tied[0]
+    return { arm, durationS: intervalS }
+  },
+})
+
 export const replay = (timeline: Decision[]): Controller => {
   let i = 0
   return {

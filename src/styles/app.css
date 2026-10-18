@@ -93,6 +93,55 @@ p {
   font-weight: 600;
 }
 
+a.brand {
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* The junction the current page belongs to. */
+.node-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: var(--radius-button);
+  border: 1px dashed var(--border);
+  font-size: 15px;
+  color: var(--muted);
+}
+
+/* Shown only while the controller holds every arm at red. */
+.failsafe-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius-button);
+  border: 2px solid var(--sig-red);
+  background: var(--sig-red-off);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  padding: 10px 18px;
+  border-radius: var(--radius-button);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 15px;
+}
+
+.btn:hover {
+  border-color: var(--accent);
+}
+
 .status-chip {
   display: inline-flex;
   align-items: center;
@@ -256,6 +305,37 @@ p {
 .error-text {
   color: var(--sig-red);
   font-size: 14px;
+}
+
+/* ---------- Shared clip clock controls ---------- */
+
+.clock-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.time-readout {
+  padding: 12px 16px;
+  border-radius: var(--radius-button-lg);
+  border: 1px solid var(--border);
+  background: var(--card);
+  font-size: 15px;
+}
+
+.scrub input {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 @media (max-width: 640px) {

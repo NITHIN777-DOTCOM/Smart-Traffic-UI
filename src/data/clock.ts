@@ -10,7 +10,7 @@ export interface ClockSnapshot {
 }
 
 export class ClipClock {
-  readonly duration: number
+  private length: number
   private base = 0
   private startedAt = performance.now()
   private playing = true
@@ -19,9 +19,24 @@ export class ClipClock {
   private listeners = new Set<() => void>()
 
   constructor(duration: number, tickMs = 200) {
-    this.duration = duration
+    this.length = duration
     this.snap = this.read()
     setInterval(() => this.emit(), tickMs)
+  }
+
+  /** Clip length in seconds. */
+  get duration(): number {
+    return this.length
+  }
+
+  /** Adopt the recorded clip's real length (from the data files), keeping the position. */
+  setDuration(duration: number): void {
+    if (!(duration > 0) || duration === this.length) return
+    const t = Math.min(this.now(), duration - 0.01)
+    this.length = duration
+    this.base = t
+    this.startedAt = performance.now()
+    this.emit()
   }
 
   /** Current clip time in seconds, wrapping at the end of the clip. */
