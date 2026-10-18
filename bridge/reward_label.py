@@ -1,7 +1,9 @@
-"""Classify a checkpoint's stored reward_config as ALIGNED or OLD.
+"""Classify a checkpoint's stored reward_config.
 
-ALIGNED = the PPO repo's configs/reward.yaml (made the default on 2026-10-11).
-Anything else, including a checkpoint with no reward_config, is OLD.
+ALIGNED                = the PPO repo's configs/reward.yaml (made the default on 2026-10-11).
+ALIGNED (high-demand)  = configs/reward_high_demand.yaml: the same weights with
+                         queue_scale 2.5 instead of 1.5 (heavy and video_detrac models).
+OLD                    = anything else, including a checkpoint with no reward_config.
 """
 from __future__ import annotations
 
@@ -17,6 +19,22 @@ ALIGNED_REWARD = {
     "max_wait_penalty": 1.0,
     "queue_scale": 1.5,
 }
+HIGH_DEMAND_REWARD = dict(ALIGNED_REWARD, queue_scale=2.5)
+
+ALIGNED = "ALIGNED"
+ALIGNED_HIGH_DEMAND = "ALIGNED (high-demand)"
+OLD = "OLD"
+
+# Checked in order; the first variant with no mismatches wins.
+VARIANTS = (
+    (ALIGNED, ALIGNED_REWARD, "configs/reward.yaml"),
+    (ALIGNED_HIGH_DEMAND, HIGH_DEMAND_REWARD, "configs/reward_high_demand.yaml"),
+)
+
+
+def is_aligned(label: str) -> bool:
+    """True for both aligned variants; only OLD outputs are provisional."""
+    return label in (ALIGNED, ALIGNED_HIGH_DEMAND)
 
 
 def sha256(path: str | Path) -> str:
@@ -27,20 +45,30 @@ def sha256(path: str | Path) -> str:
     return digest.hexdigest()
 
 
-def classify(reward_config: dict | None) -> dict:
-    rc = dict(reward_config or {})
-    mismatches = {}
-    for key, want in ALIGNED_REWARD.items():
+def _mismatches(rc: dict, want: dict) -> dict:
+    out = {}
+    for key, value in want.items():
         got = rc.get(key)
         try:
-            ok = got is not None and abs(float(got) - want) < 1e-9
+            ok = got is not None and abs(float(got) - value) < 1e-9
         except (TypeError, ValueError):
             ok = False
         if not ok:
-            mismatches[key] = {"checkpoint": got, "aligned": want}
-    label = "ALIGNED" if not mismatches else "OLD"
+            out[key] = {"checkpoint": got, "aligned": value}
+    return out
+
+
+def classify(reward_config: dict | None) -> dict:
+    rc = dict(reward_config or {})
+    label, reward_file, mismatches = OLD, None, _mismatches(rc, ALIGNED_REWARD)
+    for name, want, path in VARIANTS:
+        if not _mismatches(rc, want):
+            label, reward_file, mismatches = name, path, {}
+            break
     return {
         "label": label,
+        "reward_file": reward_file,
+        # Against configs/reward.yaml when OLD, so the warning names what differs.
         "mismatches": mismatches,
         "stored_reward_config_present": bool(rc),
         "checked_keys": dict(ALIGNED_REWARD),

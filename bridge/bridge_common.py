@@ -66,6 +66,45 @@ def assert_ppo_clean(cfg: dict, when: str) -> None:
     print(f"[bridge] PPO repo git status clean ({when})")
 
 
+def assert_ppo_commit(cfg: dict, allow_other: bool = False) -> str:
+    """HEAD of the PPO repo; must be the commit pinned in bridge.yaml."""
+    head = ppo_head(cfg)
+    pinned = str(cfg.get("ppo_commit") or "")
+    if pinned and head != pinned:
+        msg = (f"PPO repo HEAD {head[:12]} != pinned ppo_commit {pinned[:12]} (bridge/config/bridge.yaml). "
+               "Update the pin after checking the new commit, or pass --allow-other-commit.")
+        if not allow_other:
+            raise SystemExit("BLOCKER: " + msg)
+        print("[bridge] WARNING: " + msg)
+    return head
+
+
+def ppo_show(cfg: dict, rel: str, commit: str | None = None) -> str:
+    """A PPO-repo file's text at a commit (default: the pinned one), via `git show`.
+
+    `rel` is relative to the PPO repo root. Reading from the object store, not the
+    working tree, makes the result depend on the commit only.
+    """
+    rev = commit or cfg["ppo_commit"]
+    out = subprocess.run(["git", "-C", str(ppo_repo(cfg)), "show", f"{rev}:{rel}"],
+                         capture_output=True, check=True)
+    return out.stdout.decode("utf-8")
+
+
+def bridge_git() -> dict:
+    """Commit of this (UI) repo and whether the bridge folder has uncommitted changes."""
+    head = subprocess.run(["git", "-C", str(UI_ROOT), "rev-parse", "HEAD"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+    dirty = subprocess.run(["git", "-C", str(UI_ROOT), "status", "--porcelain", "--", "bridge"],
+                           capture_output=True, text=True, check=True).stdout.strip()
+    return {"commit": head, "bridge_dirty": bool(dirty)}
+
+
+def file_sha256(path: Path | str) -> str:
+    import hashlib
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
 # ---------------------------------------------------------------------------
 # Assumed signal timing (no signal visible in footage)
 # West -> East -> South, each 25 s green + 5 s clearance (3 s yellow + 2 s all-red).

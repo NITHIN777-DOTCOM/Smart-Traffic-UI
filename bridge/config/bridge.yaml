@@ -4,11 +4,20 @@ ppo_repo: C:\Users\Juju\Desktop\Smart-Traffic-PPO
 # App folder inside the PPO repo (relative to ppo_repo).
 ppo_app_subdir: smart_traffic_ppo
 
-# PPO checkpoint used by --mode ppo. Relative paths resolve against the PPO app folder
-# first, then against bridge/. Override with --checkpoint on the command line.
-# PROVISIONAL: ppo_normal_mlp_best.pth was trained on the OLD reward. Replace it with the
-# lead's ALIGNED checkpoint via scripts/swap_model.py when it arrives.
-checkpoint: models/ppo_normal_mlp_best.pth
+# PPO repo commit the bridge is pinned to. run_replay.py refuses to run against any other
+# HEAD (pass --allow-other-commit to override), and convert.py reads the simulation results
+# at exactly this commit (`git show <commit>:<path>`).
+ppo_commit: dfd7c5ec02a8eb94858c7c1cd9c858b863feedad
+
+# Model for --mode ppo: chosen by the PPO repo's deployment manifest
+# (smart_traffic_ppo/configs/deployed_models.json), its default_scenario entry unless
+# --scenario names another. --checkpoint PATH bypasses the manifest outright.
+model_source: deployed_models_manifest
+
+# Reproducibility. Seeds python `random`, numpy and torch at the start of every replay.
+# Torch's intra-op thread count is pinned because float reductions can differ with it.
+seed: 0
+torch_threads: 4
 
 # Source clips (UI repo, never modified) and normalised outputs (bridge/out/videos).
 source_videos:
@@ -24,6 +33,7 @@ video:
   duration_s: 600
 
 # Decision cadence in clip seconds (fixed; the model's duration output is logged only).
+# Deliberately overrides the manifest's runner_contract decision_cadence (phase-end).
 decision_interval_s: 30
 yellow_s: 3
 all_red_s: 2
@@ -33,6 +43,7 @@ perception_stride: 5
 # Controller settings (see HANDOVER_RETRAINING.md / HANDOVER_OBSERVATION_PARITY.md).
 governor: enabled
 legal_mask: enabled
+# Must equal the manifest's runner_contract untrained_inputs; run_replay.py checks it.
 untrained_inputs: neutralize
 
 # Assumed round-robin signal timing (no signal visible in footage).

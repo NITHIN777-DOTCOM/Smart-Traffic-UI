@@ -1,7 +1,12 @@
 """Replay the Chennai T-junction clips through the PPO repo's perception + policy.
 
-    .venv/Scripts/python runner/run_replay.py --mode ppo [--checkpoint PATH] [--max-seconds 60]
+    .venv/Scripts/python runner/run_replay.py --mode ppo [--scenario S | --checkpoint PATH] [--max-seconds 60]
     .venv/Scripts/python runner/run_replay.py --mode round_robin [--max-seconds 60]
+
+The PPO model comes from the PPO repo's deployment manifest (configs/deployed_models.json,
+its default_scenario entry; --scenario picks another). The checkpoint's stored
+intersection_config and device, and the manifest's decision_cadence, are deliberately
+overridden; every override is listed in manifest.json under "overrides".
 
 Imports (read-only, via sys.path) the PPO repo's PerceptionObservationAdapter (video
 replay + CameraBridge + StateExtractor), the PPO checkpoint/policy, EdgeCaseGovernor,
@@ -25,16 +30,21 @@ import argparse
 import json
 import os
 import platform
+import random
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from bridge_common import (ARMS, ASSUMED_LABEL, BRIDGE_DIR, assert_ppo_clean,  # noqa: E402
-                           assumed_last_green_end, csv_aspects, load_config, ppo_head,
-                           read_assumed_csv, ui_path)
+from bridge_common import (ARMS, ASSUMED_LABEL, BRIDGE_DIR, CONFIG_PATH, assert_ppo_clean,  # noqa: E402
+                           assert_ppo_commit, assumed_last_green_end, bridge_git, csv_aspects,
+                           file_sha256, load_config, read_assumed_csv, ui_path)
+import deployed_model  # noqa: E402
 import ppo_env  # noqa: E402
+
+# Packages whose exact versions go into manifest.json (and from there into run_info.json).
+VERSION_PACKAGES = ("torch", "ultralytics", "opencv-python", "numpy", "lap", "scipy", "PyYAML")
 
 PHASE_NAMES = ("NS-through", "NS-protected", "EW-through", "EW-protected")
 DURATION_MAP = {0: 15.0, 1: 30.0, 2: 45.0, 3: 60.0}
@@ -48,21 +58,75 @@ HOLD_GREEN_S = 1.0e5
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", choices=("ppo", "round_robin"), required=True)
-    ap.add_argument("--checkpoint", default=None, help="PPO checkpoint (.pth); default from bridge.yaml")
+    ap.add_argument("--scenario", default=None,
+                    help="deployment-manifest entry to use (default: its default_scenario)")
+    ap.add_argument("--checkpoint", default=None,
+                    help="PPO checkpoint (.pth) instead of the manifest entry (the entry is still recorded)")
     ap.add_argument("--max-seconds", type=float, default=None, help="stop after this much clip time")
     ap.add_argument("--out", default=None, help="run folder (default bridge/out/<mode>_<timestamp>)")
     ap.add_argument("--label", default="", help="free-text note stored in the manifest")
+    ap.add_argument("--allow-other-commit", action="store_true",
+                    help="run even if the PPO repo HEAD is not bridge.yaml's ppo_commit")
     return ap.parse_args(argv)
 
 
-def resolve_checkpoint(cfg: dict, app: Path, value: str | None) -> Path:
-    raw = Path(value or cfg["checkpoint"])
+def resolve_checkpoint(app: Path, value: str | None, selected: dict) -> Path:
+    if not value:
+        return selected["checkpoint_path"]
+    raw = Path(value)
     if raw.is_absolute():
         return raw
     for base in (Path.cwd(), app, BRIDGE_DIR):
         if (base / raw).is_file():
             return (base / raw).resolve()
     return (app / raw).resolve()
+
+
+def seed_everything(cfg: dict) -> dict:
+    """Seed every RNG the replay could touch and pin torch's thread count."""
+    import numpy as np
+    import torch
+
+    seed = int(cfg.get("seed", 0))
+    threads = int(cfg.get("torch_threads", 4))
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.set_num_threads(threads)
+    return {"seed": seed, "seeded": ["python random", "numpy", "torch"], "torch_threads": threads,
+            "policy_action": "deterministic (select_action_deterministic: argmax, no sampling)"}
+
+
+def checkpoint_overrides(ckpt: dict, cfg: dict, replay: dict, selected: dict) -> list[dict]:
+    """Every checkpoint / manifest setting the bridge deliberately does not use."""
+    out = []
+    device = ckpt.get("ppo_config", {}).get("device")
+    out.append({"field": "checkpoint ppo_config.device", "stored": device, "used": "cpu",
+                "why": "inference on this laptop's CPU; build_agent_from_checkpoint(device='cpu')"})
+    bridge_side = {
+        "adjacency": replay["adjacency"], "drive_side": replay["drive_side"],
+        "roads": [r["id"] for r in replay["roads"]], "camera_config": replay["camera_config"],
+        "perception_stride": replay["perception_stride"],
+        "decision_cadence": f"fixed {cfg['decision_interval_s']} s",
+        "control_period_s": f"fixed {cfg['decision_interval_s']} s decision cadence",
+        "untrained_inputs": cfg.get("untrained_inputs"),
+        "signal_output": "none (no device connected)",
+    }
+    for key, stored in (ckpt.get("intersection_config") or {}).items():
+        used = bridge_side.get(key, "not used by the bridge")
+        if key == "roads":
+            stored = [r.get("id") for r in stored]
+        same = stored == used
+        out.append({"field": f"checkpoint intersection_config.{key}", "stored": stored, "used": used,
+                    "why": ("same value" if same else
+                            "bridge T-junction replay config (bridge/config/replay_tjunction.yaml) and "
+                            "bridge.yaml are used; the checkpoint's stored intersection_config is ignored")})
+    contract = selected.get("runner_contract", {})
+    if "decision_cadence" in contract:
+        out.append({"field": "manifest runner_contract.decision_cadence", "stored": contract["decision_cadence"],
+                    "used": f"fixed {cfg['decision_interval_s']} s",
+                    "why": "the bridge's fixed decision cadence on recorded footage"})
+    return out
 
 
 def build_replay_config(cfg: dict, run_dir: Path) -> tuple[Path, dict, dict]:
@@ -96,7 +160,8 @@ def main(argv=None) -> int:
     cfg = load_config()
     app = ppo_env.prepare(cfg)          # may re-exec with PYTHONDONTWRITEBYTECODE=1
     assert_ppo_clean(cfg, "run start")
-    head = ppo_head(cfg)
+    head = assert_ppo_commit(cfg, args.allow_other_commit)
+    seeds = seed_everything(cfg)
 
     import numpy as np
     import torch
@@ -137,20 +202,33 @@ def main(argv=None) -> int:
     agent = obs_normalizer = governor = None
     untrained = None
     ckpt_info = None
+    selected = None
+    overrides = []
     if args.mode == "ppo":
         from src.ppo.checkpoint import build_agent_from_checkpoint, load_checkpoint, restore_normalizers
         from src.safety.edge_case_governor import EdgeCaseGovernor
         import reward_label
 
-        ckpt_path = resolve_checkpoint(cfg, app, args.checkpoint)
+        selected = deployed_model.select(cfg, args.scenario)
+        contract = selected["runner_contract"]
+        if contract.get("untrained_inputs") not in (None, cfg.get("untrained_inputs")):
+            raise SystemExit(f"untrained_inputs={cfg.get('untrained_inputs')!r} but the manifest's runner_contract "
+                             f"requires {contract['untrained_inputs']!r}")
+        ckpt_path = resolve_checkpoint(app, args.checkpoint, selected)
+        print(f"[replay] deployment manifest {selected['manifest_rel']} sha256={selected['manifest_sha256'][:16]}... "
+              f"scenario={selected['scenario']} ({selected['scenario_source']})")
         ckpt_info = reward_label.label_checkpoint(ckpt_path)
-        print(f"[replay] checkpoint {ckpt_path} reward={ckpt_info['label']}")
-        if ckpt_info["label"] != "ALIGNED":
+        print(f"[replay] checkpoint {ckpt_path.name} reward={ckpt_info['label']}")
+        if not reward_label.is_aligned(ckpt_info["label"]):
             print("[replay] WARNING: checkpoint reward is OLD -> every output is PROVISIONAL (old reward)")
         ckpt = load_checkpoint(str(ckpt_path), device="cpu")
         state_dim = int(ckpt["ppo_config"]["state_dim"])
-        if state_dim != 131:
-            raise SystemExit(f"checkpoint state_dim={state_dim}; replay schema needs 131")
+        if state_dim != int(contract.get("state_dim", 131)) or state_dim != 131:
+            raise SystemExit(f"checkpoint state_dim={state_dim}; replay schema and runner_contract need 131")
+        overrides = checkpoint_overrides(ckpt, cfg, replay, selected)
+        for o in overrides:
+            if o["stored"] != o["used"]:
+                print(f"[replay] override {o['field']}: stored {o['stored']!r} -> used {o['used']!r}")
         agent = build_agent_from_checkpoint(ckpt, device="cpu")
         agent.policy.eval()
         agent.policy_old.eval()
@@ -373,12 +451,21 @@ def main(argv=None) -> int:
     if report_path.is_file():
         media_report = json.loads(report_path.read_text(encoding="utf-8"))
     import importlib.metadata as md
+    import reward_label
     versions = {}
-    for name in ("torch", "ultralytics", "opencv-python", "numpy"):
+    for name in VERSION_PACKAGES:
         try:
             versions[name] = md.version(name)
         except md.PackageNotFoundError:
             versions[name] = None
+    config_files = {
+        "bridge/config/bridge.yaml": CONFIG_PATH,
+        "bridge/config/replay_tjunction.yaml": BRIDGE_DIR / "config" / "replay_tjunction.yaml",
+        "bridge/config/calibration.yaml": BRIDGE_DIR / "config" / "calibration.yaml",
+        "bridge/data/assumed_signals.csv": ui_path(cfg["assumed_signals_csv"]),
+        "resolved_replay_config.yaml": replay_path,
+        f"{cfg.get('ppo_app_subdir', 'smart_traffic_ppo')}/{replay['camera_config']}": app / replay["camera_config"],
+    }
     manifest = {
         "mode": args.mode,
         "label": args.label,
@@ -386,12 +473,26 @@ def main(argv=None) -> int:
         "open_loop": True,
         "claim_boundary": "video_replay_open_loop: recorded frames do not respond to signal "
                           "decisions; no causal traffic-control metric",
-        "checkpoint": ({"path": ckpt_info["path"], "sha256": ckpt_info["sha256"],
+        "checkpoint": ({"path": ckpt_info["path"], "file": Path(ckpt_info["path"]).name,
+                        "sha256": ckpt_info["sha256"],
                         "reward_label": ckpt_info["label"],
+                        "reward_file": ckpt_info["reward_file"],
                         "reward_mismatches": ckpt_info["mismatches"],
                         "stored_reward": ckpt_info["stored"],
-                        "provisional": ckpt_info["label"] != "ALIGNED"} if ckpt_info else None),
-        "ppo_repo": {"path": str(ppo_env.ppo_app(cfg)), "commit": head, "git_status_clean": True},
+                        "episode": ckpt_info["episode"],
+                        "provisional": not reward_label.is_aligned(ckpt_info["label"])} if ckpt_info else None),
+        "deployed_model": ({"manifest": selected["manifest_rel"], "manifest_sha256": selected["manifest_sha256"],
+                            "manifest_updated": selected["manifest_updated"],
+                            "default_scenario": selected["default_scenario"],
+                            "scenario": selected["scenario"], "scenario_source": selected["scenario_source"],
+                            "entry": selected["entry"], "runner_contract": selected["runner_contract"],
+                            "checkpoint_from_manifest": not args.checkpoint} if selected else None),
+        "overrides": overrides,
+        "reproducibility": {**seeds, "bridge_git": bridge_git(),
+                            "config_sha256": {k: file_sha256(p) for k, p in config_files.items()},
+                            "platform": platform.platform()},
+        "ppo_repo": {"path": str(ppo_env.ppo_app(cfg)), "commit": head, "pinned_commit": cfg.get("ppo_commit"),
+                     "git_status_clean": True},
         "controller": ({"governor": cfg.get("governor"), "legal_mask": cfg.get("legal_mask"),
                         "untrained_inputs": cfg.get("untrained_inputs"),
                         "untrained_inputs_neutralised": int(untrained.sum()) if untrained is not None else 0,
