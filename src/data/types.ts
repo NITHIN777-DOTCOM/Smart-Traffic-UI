@@ -84,11 +84,30 @@ export interface Metrics {
 export interface RunInfo {
   generatedAt: string
   modelFile: string
+  /** e.g. "ppo_rush_hour_mlp_aligned_rand_101_final (aligned reward, deployment manifest)" */
+  modelDisplay: string
   modelSha256: string
-  rewardLabel: 'ALIGNED' | 'OLD'
+  rewardLabel: 'ALIGNED' | 'ALIGNED (high-demand)' | 'OLD'
+  rewardFile: string | null
   provisional: boolean
   provisionalLabel: string | null
+  deployment: {
+    manifest: string
+    manifestSha256: string
+    manifestUpdated: string | null
+    scenario: string
+    scenarioSource: string
+    defaultScenario: string
+    checkpointFromManifest: boolean
+  } | null
   ppoCommit: string
+  bridgeCommit: string | null
+  bridgeDirtyAtRun: boolean | null
+  converterSha256: string
+  configSha256: Record<string, string> | null
+  seeds: { seed: number | null; seeded: string[] | null; torchThreads: number | null; policyAction: string | null }
+  overrides: { field: string; stored: unknown; used: unknown }[]
+  packageVersions: Record<string, string | null>
   calibration: string
   signalTimingLabel: string
   decisionIntervalS: number
@@ -145,22 +164,97 @@ export interface ObservedMetrics {
   roundRobin: ObservedController
 }
 
-/** public/data/simulation_metrics.json: SUMO results copied from the PPO repo. */
+/** Mean with a 95% bootstrap CI (lo/hi null when the source gives none). */
+export interface Ci {
+  mean: number
+  lo: number | null
+  hi: number | null
+}
+
+interface ScenarioReward {
+  rewardFile: string | null
+  highDemand: boolean
+  rewardLabel: string
+}
+
+interface GroundTruthArm {
+  halted: Ci
+  waitingToEnter: Ci
+  timeLossS: Ci
+  arrived: Ci
+  stranded: Ci
+}
+
+/** public/data/simulation_metrics.json: SUMO results copied from the PPO repo, every row cited. */
 export interface SimulationMetrics {
   label: string
   note: string
+  refinedNote: string
   ppoRepoCommit: string
-  rows: {
-    controller: string
-    queue: number
-    wait: number
-    throughput: number
-    emergencyWait: number
-    reward: string
-    checkpoint: string
-    n: number
-    source: string
-  }[]
+  deployedScenario: string
+  claims: { text: string; source: string }[]
+  rushHour: {
+    title: string
+    throughputMatchesLqf: boolean
+    rows: {
+      controller: string
+      queue: number
+      wait: number
+      throughput: number
+      throughputCi: [number, number] | null
+      emergencyWait: number
+      source: string
+    }[]
+  }
+  retrain: {
+    title: string
+    rows: (ScenarioReward & {
+      scenario: string
+      decision: string
+      throughputOld: number | null
+      throughputNew: number
+      throughputOldCi: [number, number] | null
+      throughputNewCi: [number, number]
+      queueOld: number | null
+      queueNew: number
+      waitOld: number | null
+      waitNew: number
+      paired: Record<string, { change: number; ci: [number, number]; verdict: string | null }>
+      source: string
+    })[]
+  }
+  crossScenario: {
+    title: string
+    model: string
+    note: string
+    rows: {
+      playedOn: string
+      ppoThroughput: number
+      lqfThroughput: number
+      throughputResult: string
+      ppoQueueT: number
+      lqfQueueT: number
+      shorterQueueT: boolean
+      source: string
+    }[]
+  }
+  groundTruth: {
+    title: string
+    rule: string
+    ppoBetterIn: string[]
+    mixedIn: string[]
+    rows: (ScenarioReward & {
+      scenario: string
+      ppo: GroundTruthArm
+      lqf: GroundTruthArm
+      old: GroundTruthArm | null
+      fewerHalted: boolean
+      lessTimeLost: boolean
+      fewerHaltedPlusWaiting: boolean
+      ppoBetter: boolean
+      source: string
+    })[]
+  }
   sources: string[]
 }
 

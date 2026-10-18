@@ -1,12 +1,12 @@
 {
- "generatedAt": "2026-10-16T18:13:32+05:30",
+ "generatedAt": "2026-10-18T20:58:01+05:30",
  "clipS": 600.0,
  "calibration": "uncalibrated",
  "openLoop": true,
  "mode": "ppo",
- "run": "ppo_20261016_173809",
- "provisional": true,
- "rewardLabel": "OLD",
+ "run": "ppo_20261018_204045",
+ "provisional": false,
+ "rewardLabel": "ALIGNED",
  "processedS": 600.0,
  "timeline": [
   {
@@ -53,17 +53,16 @@
    },
    "decisionT": 0.0,
    "source": "ppo_decision",
-   "phase": "NS-through",
-   "proposedPhase": "NS-through",
+   "phase": "NS-protected",
+   "proposedPhase": "NS-protected",
    "override": false,
    "overrideRule": null,
-   "requestedDurationS": 30.0
+   "requestedDurationS": 15.0
   },
   {
    "t": 35.0,
    "arms": [
-    "west",
-    "east"
+    "west"
    ],
    "signal": "green",
    "durationS": 25.0,
@@ -81,11 +80,11 @@
    },
    "decisionT": 30.0,
    "source": "ppo_decision",
-   "phase": "EW-through",
-   "proposedPhase": "EW-through",
+   "phase": "EW-protected",
+   "proposedPhase": "EW-protected",
    "override": false,
    "overrideRule": null,
-   "requestedDurationS": 30.0
+   "requestedDurationS": 15.0
   },
   {
    "t": 65.0,
@@ -108,11 +107,11 @@
    },
    "decisionT": 60.0,
    "source": "ppo_decision",
-   "phase": "NS-through",
-   "proposedPhase": "NS-through",
+   "phase": "NS-protected",
+   "proposedPhase": "NS-protected",
    "override": false,
    "overrideRule": null,
-   "requestedDurationS": 30.0
+   "requestedDurationS": 15.0
   },
   {
    "t": 95.0,
@@ -140,7 +139,7 @@
    "proposedPhase": "EW-through",
    "override": false,
    "overrideRule": null,
-   "requestedDurationS": 30.0
+   "requestedDurationS": 15.0
   },
   {
    "t": 125.0,
@@ -164,10 +163,10 @@
    "decisionT": 120.0,
    "source": "ppo_decision",
    "phase": "NS-through",
-   "proposedPhase": "NS-through",
-   "override": false,
-   "overrideRule": null,
-   "requestedDurationS": 30.0
+   "proposedPhase": "EW-protected",
+   "override": true,
+   "overrideRule": "rule4_no_consecutive_green",
+   "requestedDurationS": 15.0
   },
   {
    "t": 155.0,
@@ -176,7 +175,7 @@
     "east"
    ],
    "signal": "green",
-   "durationS": 25.0,
+   "durationS": 85.0,
    "yellowS": 3.0,
    "allRedS": 2.0,
    "queue": {
@@ -192,65 +191,14 @@
    "decisionT": 150.0,
    "source": "ppo_decision",
    "phase": "EW-through",
+   "extendedAt": [
+    180.0,
+    210.0
+   ],
    "proposedPhase": "EW-through",
    "override": false,
    "overrideRule": null,
-   "requestedDurationS": 30.0
-  },
-  {
-   "t": 185.0,
-   "arms": [
-    "south"
-   ],
-   "signal": "green",
-   "durationS": 25.0,
-   "yellowS": 3.0,
-   "allRedS": 2.0,
-   "queue": {
-    "west": 0.0,
-    "east": 3.0,
-    "south": 2.0
-   },
-   "vehicles": {
-    "west": 6,
-    "east": 20,
-    "south": 11
-   },
-   "decisionT": 180.0,
-   "source": "ppo_decision",
-   "phase": "NS-through",
-   "proposedPhase": "NS-through",
-   "override": false,
-   "overrideRule": null,
-   "requestedDurationS": 30.0
-  },
-  {
-   "t": 215.0,
-   "arms": [
-    "west",
-    "east"
-   ],
-   "signal": "green",
-   "durationS": 25.0,
-   "yellowS": 3.0,
-   "allRedS": 2.0,
-   "queue": {
-    "west": 0.0,
-    "east": 1.0,
-    "south": 3.0
-   },
-   "vehicles": {
-    "west": 4,
-    "east": 21,
-    "south": 16
-   },
-   "decisionT": 210.0,
-   "source": "ppo_decision",
-   "phase": "EW-through",
-   "proposedPhase": "EW-through",
-   "override": false,
-   "overrideRule": null,
-   "requestedDurationS": 30.0
+   "requestedDurationS": 15.0
   },
   {
    "t": 245.0,
@@ -274,10 +222,10 @@
    "decisionT": 240.0,
    "source": "ppo_decision",
    "phase": "NS-through",
-   "proposedPhase": "NS-through",
-   "override": false,
-   "overrideRule": null,
-   "requestedDurationS": 30.0
+   "proposedPhase": "EW-protected",
+   "override": true,
+   "overrideRule": "rule4_no_consecutive_green",
+   "requestedDurationS": 15.0
   },
   {
    "t": 275.0,
@@ -305,7 +253,7 @@
    "proposedPhase": "EW-through",
    "override": false,
    "overrideRule": null,
-   "requestedDurationS": 30.0
+   "requestedDurationS": 15.0
   },
   {
    "t": 305.0,
@@ -329,16 +277,15 @@
    "decisionT": 300.0,
    "source": "ppo_decision",
    "phase": "NS-through",
-   "proposedPhase": "NS-through",
-   "override": false,
-   "overrideRule": null,
-   "requestedDurationS": 30.0
+   "proposedPhase": "EW-protected",
+   "override": true,
+   "overrideRule": "rule4_no_consecutive_green",
+   "requestedDurationS": 15.0
   },
   {
    "t": 335.0,
    "arms": [
-    "west",
-    "east"
+    "west"
    ],
    "signal": "green",
    "durationS": 25.0,
@@ -356,11 +303,11 @@
    },
    "decisionT": 330.0,
    "source": "ppo_decision",
-   "phase": "EW-through",
-   "proposedPhase": "EW-through",
+   "phase": "EW-protected",
+   "proposedPhase": "EW-protected",
    "override": false,
    "overrideRule": null,
-   "requestedDurationS": 30.0
+   "requestedDurationS": 15.0
   },
   {
    "t": 365.0,
@@ -383,8 +330,8 @@
    },
    "decisionT": 360.0,
    "source": "ppo_decision",
-   "phase": "NS-through",
-   "proposedPhase": "NS-through",
+   "phase": "NS-protected",
+   "proposedPhase": "NS-protected",
    "override": true,
    "overrideRule": "rule1_all_empty_round_robin",
    "requestedDurationS": 15.0
@@ -396,7 +343,7 @@
     "east"
    ],
    "signal": "green",
-   "durationS": 25.0,
+   "durationS": 55.0,
    "yellowS": 3.0,
    "allRedS": 2.0,
    "queue": {
@@ -412,43 +359,18 @@
    "decisionT": 390.0,
    "source": "ppo_decision",
    "phase": "EW-through",
+   "extendedAt": [
+    420.0
+   ],
    "proposedPhase": "EW-through",
    "override": false,
    "overrideRule": null,
-   "requestedDurationS": 30.0
-  },
-  {
-   "t": 425.0,
-   "arms": [
-    "south"
-   ],
-   "signal": "green",
-   "durationS": 25.0,
-   "yellowS": 3.0,
-   "allRedS": 2.0,
-   "queue": {
-    "west": 0.0,
-    "east": 2.0,
-    "south": 1.0
-   },
-   "vehicles": {
-    "west": 5,
-    "east": 20,
-    "south": 6
-   },
-   "decisionT": 420.0,
-   "source": "ppo_decision",
-   "phase": "NS-through",
-   "proposedPhase": "NS-through",
-   "override": false,
-   "overrideRule": null,
-   "requestedDurationS": 30.0
+   "requestedDurationS": 15.0
   },
   {
    "t": 455.0,
    "arms": [
-    "west",
-    "east"
+    "south"
    ],
    "signal": "green",
    "durationS": 25.0,
@@ -466,21 +388,22 @@
    },
    "decisionT": 450.0,
    "source": "ppo_decision",
-   "phase": "EW-through",
-   "proposedPhase": "EW-through",
-   "override": false,
-   "overrideRule": null,
-   "requestedDurationS": 30.0
+   "phase": "NS-through",
+   "proposedPhase": "EW-protected",
+   "override": true,
+   "overrideRule": "rule4_no_consecutive_green",
+   "requestedDurationS": 15.0
   },
   {
    "t": 485.0,
    "arms": [
-    "south"
+    "west",
+    "east"
    ],
    "signal": "green",
-   "durationS": 25.0,
-   "yellowS": 3.0,
-   "allRedS": 2.0,
+   "durationS": 115.0,
+   "yellowS": 0.0,
+   "allRedS": 0.0,
    "queue": {
     "west": 6.0,
     "east": 0.0,
@@ -493,94 +416,16 @@
    },
    "decisionT": 480.0,
    "source": "ppo_decision",
-   "phase": "NS-through",
-   "proposedPhase": "NS-through",
-   "override": false,
-   "overrideRule": null,
-   "requestedDurationS": 30.0
-  },
-  {
-   "t": 515.0,
-   "arms": [
-    "west",
-    "east"
-   ],
-   "signal": "green",
-   "durationS": 25.0,
-   "yellowS": 3.0,
-   "allRedS": 2.0,
-   "queue": {
-    "west": 1.0,
-    "east": 0.0,
-    "south": 1.0
-   },
-   "vehicles": {
-    "west": 14,
-    "east": 11,
-    "south": 11
-   },
-   "decisionT": 510.0,
-   "source": "ppo_decision",
    "phase": "EW-through",
+   "extendedAt": [
+    510.0,
+    540.0,
+    570.0
+   ],
    "proposedPhase": "EW-through",
    "override": false,
    "overrideRule": null,
-   "requestedDurationS": 30.0
-  },
-  {
-   "t": 545.0,
-   "arms": [
-    "south"
-   ],
-   "signal": "green",
-   "durationS": 25.0,
-   "yellowS": 3.0,
-   "allRedS": 2.0,
-   "queue": {
-    "west": 1.0,
-    "east": 2.0,
-    "south": 5.0
-   },
-   "vehicles": {
-    "west": 4,
-    "east": 19,
-    "south": 13
-   },
-   "decisionT": 540.0,
-   "source": "ppo_decision",
-   "phase": "NS-through",
-   "proposedPhase": "NS-through",
-   "override": false,
-   "overrideRule": null,
-   "requestedDurationS": 30.0
-  },
-  {
-   "t": 575.0,
-   "arms": [
-    "west",
-    "east"
-   ],
-   "signal": "green",
-   "durationS": 25.0,
-   "yellowS": 0.0,
-   "allRedS": 0.0,
-   "queue": {
-    "west": 0.0,
-    "east": 6.0,
-    "south": 0.0
-   },
-   "vehicles": {
-    "west": 8,
-    "east": 15,
-    "south": 10
-   },
-   "decisionT": 570.0,
-   "source": "ppo_decision",
-   "phase": "EW-through",
-   "proposedPhase": "EW-through",
-   "override": false,
-   "overrideRule": null,
-   "requestedDurationS": 30.0
+   "requestedDurationS": 15.0
   }
  ],
  "series": [

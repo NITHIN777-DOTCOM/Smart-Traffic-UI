@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react'
 import { Bar, BarChart, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts'
 import { ChartCard } from '../components/charts'
 import { AXIS, GRID, LEGEND, TOOLTIP } from '../components/chartStyle'
 import { useEvidence, useMode } from '../data/hooks'
 import { ARM_LABEL, MODE_LABEL, SIGNAL_LABEL } from '../data/labels'
 import { ARMS, formatClock } from '../data/signals'
-import type { Arm, Evidence, Mode, ObservedController } from '../data/types'
+import type { Arm, Ci, Evidence, Mode, ObservedController } from '../data/types'
 
 const ARM_COLOR: Record<Arm, string> = { west: 'var(--arm-west)', east: 'var(--arm-east)', south: 'var(--arm-south)' }
 const int = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
@@ -42,11 +43,17 @@ function Body({ ev, mode }: { ev: Evidence; mode: Mode }) {
   return (
     <>
       <section aria-label="Model used" className="card model-line">
-        <span>
-          <strong>Model used:</strong> {info.modelFile} · reward {info.rewardLabel} · PPO repo{' '}
-          <span className="num">{info.ppoCommit.slice(0, 7)}</span> · governor {info.governor} · legal mask{' '}
-          {info.legalMask} · camera calibration {info.calibration}
-        </span>
+        <div className="model-text">
+          <span>
+            <strong>Model:</strong> {info.modelDisplay}
+          </span>
+          <span className="muted model-meta">
+            {info.deployment ? `${info.deployment.scenario} entry of ${info.deployment.manifest} · ` : ''}
+            reward {info.rewardLabel} · PPO repo <span className="num">{info.ppoCommit.slice(0, 7)}</span> · governor{' '}
+            {info.governor} · legal mask {info.legalMask} · untrained inputs {info.untrainedInputs} · decision every{' '}
+            {info.decisionIntervalS} s · camera calibration {info.calibration}
+          </span>
+        </div>
         {info.provisional && <span className="provisional-badge">{info.provisionalLabel}</span>}
       </section>
       <Observed ev={ev} mode={mode} />
@@ -227,50 +234,174 @@ function RoundRobinNote({ c, label }: { c: ObservedController; label: string }) 
   )
 }
 
+const f1 = (n: number) => n.toFixed(1)
+const f3 = (n: number) => n.toFixed(3)
+const ciText = (ci: [number, number] | null) => (ci ? ` (${f1(ci[0])}–${f1(ci[1])})` : '')
+const ciOf = (c: Ci, f = f1) => `${f(c.mean)}${c.lo !== null && c.hi !== null ? ` (${f(c.lo)}–${f(c.hi)})` : ''}`
+const signed = (n: number, f = f1) => `${n > 0 ? '+' : ''}${f(n)}`
+
+/** Scenario name, tagged when its model was trained on the high-demand reward. */
+function ScenarioCell({ name, highDemand }: { name: string; highDemand?: boolean }) {
+  return (
+    <td>
+      {name}
+      {highDemand && (
+        <span className="pill demand-pill" title="configs/reward_high_demand.yaml (queue_scale 2.5)">
+          high-demand reward
+        </span>
+      )}
+    </td>
+  )
+}
+
+function SimTable({ title, sub, head, children, foot }: { title: string; sub?: string; head: string[]; children: ReactNode; foot?: ReactNode }) {
+  return (
+    <section className="card decisions">
+      <div className="chart-head">
+        <h2>{title}</h2>
+      </div>
+      {sub && <p className="muted note">{sub}</p>}
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              {head.map((h) => (
+                <th key={h} scope="col">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>{children}</tbody>
+        </table>
+      </div>
+      {foot && <p className="muted note">{foot}</p>}
+    </section>
+  )
+}
+
 function Simulation({ ev }: { ev: Evidence }) {
   const s = ev.simulation
+  const commit = s.ppoRepoCommit.slice(0, 7)
   return (
     <section aria-labelledby="sim-h" className="evidence-section">
       <div className="section-head">
         <h2 id="sim-h">{s.label}</h2>
         <p className="muted">{s.note}</p>
+        <p className="refined-note">{s.refinedNote}</p>
       </div>
-      <section className="card decisions">
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Controller</th>
-                <th scope="col">Queue ↓</th>
-                <th scope="col">Wait ↓</th>
-                <th scope="col">Throughput ↑</th>
-                <th scope="col">Emergency wait ↓</th>
-                <th scope="col">Reward / checkpoint</th>
-                <th scope="col">Source</th>
-              </tr>
-            </thead>
-            <tbody>
-              {s.rows.map((r) => (
-                <tr key={r.controller}>
-                  <td>{r.controller}</td>
-                  <td className="num">{r.queue.toFixed(4)}</td>
-                  <td className="num">{r.wait.toFixed(4)}</td>
-                  <td className="num">{r.throughput.toFixed(1)}</td>
-                  <td className="num">{r.emergencyWait.toFixed(4)}</td>
-                  <td className="muted cell-wrap">
-                    {r.reward}; {r.checkpoint} (n = {r.n})
-                  </td>
-                  <td className="muted cell-wrap">{r.source}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="muted note">
-          Sources (PPO repo commit <span className="num">{s.ppoRepoCommit.slice(0, 7)}</span>): {s.sources.join(', ')}. These
-          SUMO checkpoints are not the model replayed above.
-        </p>
+
+      <section aria-label="Findings" className="card claims">
+        <ul>
+          {s.claims.map((c) => (
+            <li key={c.text}>
+              {c.text} <span className="muted source">Source: {c.source}</span>
+            </li>
+          ))}
+        </ul>
       </section>
+
+      <SimTable
+        title={s.rushHour.title}
+        sub="rush_hour demand. Throughput intervals are 95% bootstrap CIs over 30 episodes."
+        head={['Controller', 'Queue ↓', 'Wait ↓', 'Throughput ↑ (95% CI)', 'Emergency wait ↓', 'Source']}
+      >
+        {s.rushHour.rows.map((r) => (
+          <tr key={r.controller}>
+            <td>{r.controller}</td>
+            <td className="num">{f3(r.queue)}</td>
+            <td className="num">{f3(r.wait)}</td>
+            <td className="num">
+              {f1(r.throughput)}
+              {ciText(r.throughputCi)}
+            </td>
+            <td className="num">{f3(r.emergencyWait)}</td>
+            <td className="muted cell-wrap">{r.source}</td>
+          </tr>
+        ))}
+      </SimTable>
+
+      <SimTable
+        title={s.retrain.title}
+        sub="Old = the previous curriculum checkpoints (old reward); new = the aligned-reward models. Paired change: same training and evaluation seed, 95% CI."
+        head={['Scenario', 'Throughput old → new (95% CI)', 'Paired throughput change', 'Queue old → new', 'Wait old → new', 'Decision', 'Source']}
+      >
+        {s.retrain.rows.map((r) => {
+          const p = r.paired.throughput
+          return (
+            <tr key={r.scenario}>
+              <ScenarioCell name={r.scenario} highDemand={r.highDemand} />
+              <td className="num">
+                {r.throughputOld !== null ? `${f1(r.throughputOld)}${ciText(r.throughputOldCi)} → ` : 'no old model → '}
+                {f1(r.throughputNew)}
+                {ciText(r.throughputNewCi)}
+              </td>
+              <td className="num">{p ? `${signed(p.change)} (${signed(p.ci[0])} to ${signed(p.ci[1])})` : '—'}</td>
+              <td className="num">{r.queueOld !== null ? `${f3(r.queueOld)} → ${f3(r.queueNew)}` : f3(r.queueNew)}</td>
+              <td className="num">{r.waitOld !== null ? `${f3(r.waitOld)} → ${f3(r.waitNew)}` : f3(r.waitNew)}</td>
+              <td>{r.decision}</td>
+              <td className="muted cell-wrap">{r.source}</td>
+            </tr>
+          )
+        })}
+      </SimTable>
+
+      <SimTable
+        title={s.crossScenario.title}
+        sub={`${s.crossScenario.model}, played on every scenario. ${s.crossScenario.note}`}
+        head={['Played on', 'Throughput ↑ PPO vs LQF', 'Throughput', 'Queue (time-avg) ↓ PPO vs LQF', 'Source']}
+      >
+        {s.crossScenario.rows.map((r) => (
+          <tr key={r.playedOn}>
+            <td>{r.playedOn}</td>
+            <td className="num">
+              {f1(r.ppoThroughput)} vs {f1(r.lqfThroughput)}
+            </td>
+            <td>{r.throughputResult}</td>
+            <td className="num">
+              {f3(r.ppoQueueT)} vs {f3(r.lqfQueueT)}
+            </td>
+            <td className="muted cell-wrap">{r.source}</td>
+          </tr>
+        ))}
+      </SimTable>
+
+      <SimTable
+        title={s.groundTruth.title}
+        sub="Measured by SUMO itself (per-second summary and per-vehicle tripinfo, unfinished trips included), not by the benchmark's per-decision averages. Means with 95% CIs."
+        head={['Scenario', 'Halted vehicles ↓ PPO / LQF', 'Waiting to enter ↓ PPO / LQF', 'Time lost per vehicle (s) ↓ PPO / LQF', 'Result', 'Source']}
+        foot={s.groundTruth.rule}
+      >
+        {s.groundTruth.rows.map((r) => (
+          <tr key={r.scenario}>
+            <ScenarioCell name={r.scenario} highDemand={r.highDemand} />
+            <td className="num">
+              {ciOf(r.ppo.halted)} / {ciOf(r.lqf.halted)}
+            </td>
+            <td className="num">
+              {ciOf(r.ppo.waitingToEnter)} / {ciOf(r.lqf.waitingToEnter)}
+            </td>
+            <td className="num">
+              {ciOf(r.ppo.timeLossS)} / {ciOf(r.lqf.timeLossS)}
+            </td>
+            <td>
+              {r.ppoBetter
+                ? 'Fewer halted, less time lost (halted + waiting also lower)'
+                : r.fewerHalted && r.lessTimeLost
+                  ? 'Mixed: more vehicles waiting to enter'
+                  : !r.fewerHalted
+                    ? 'Halted vehicles not lower (CIs overlap)'
+                    : 'Time lost not lower'}
+            </td>
+            <td className="muted cell-wrap">{r.source}</td>
+          </tr>
+        ))}
+      </SimTable>
+
+      <p className="muted note">
+        All numbers: PPO repo commit <span className="num">{commit}</span>. These SUMO results come from the PPO repo&apos;s own
+        evaluation (3 training seeds per model); the replay above uses one of those models (seed 101) on recorded footage.
+      </p>
     </section>
   )
 }
