@@ -6,15 +6,87 @@ the static JSON the UI reads from `public/data/`.
 
 **PPO repo:** `C:\Users\Juju\Desktop\Smart-Traffic-PPO` (path set once in
 `config/bridge.yaml`, key `ppo_repo`; env `PPO_REPO` overrides).
-**PPO repo commit used:** `6071e3dd558ce3e771a5f7950b2f8cb35cac7fb7`
-("Add retraining and evaluation handover").
+**PPO repo commit used:** `dfd7c5ec02a8eb94858c7c1cd9c858b863feedad`
+("Add the paper, updated with every scenario and the ground-truth check"), pinned in
+`config/bridge.yaml` (`ppo_commit`). `run_replay.py` and `swap_model.py` refuse to run against
+any other HEAD unless `--allow-other-commit` is passed; `convert.py` reads the simulation results
+at exactly this commit with `git show`.
 
 The PPO repo is treated as read-only. Its code is imported through `sys.path`; every process
 that runs it has `PYTHONDONTWRITEBYTECODE=1` and `STS_RESULTS_DIR`, `STS_LOGS_DIR`,
 `STS_SUMO_FILES_DIR` (and Ultralytics' `YOLO_CONFIG_DIR`) pointing into `bridge/out/ppo_runtime/`.
-Its models, configs and data are not redirected; the checkpoint is passed by explicit path.
-`git status --porcelain` of the PPO repo is checked at the start and end of every run and must
-be empty.
+Its models, configs and data are not redirected (`STS_CONFIGS_DIR` and `STS_MODELS_DIR` stay on
+the PPO repo). `git status --porcelain` of the PPO repo is checked at the start and end of every
+run and must be empty.
+
+## Model
+
+The model comes from the PPO repo's **deployment manifest**,
+`smart_traffic_ppo/configs/deployed_models.json`: the entry named by its `default_scenario`
+(at dfd7c5e: `rush_hour` → `ppo_rush_hour_mlp_aligned_rand_101_final.pth`), or the one named by
+`--scenario`. `deployed_model.py` reads the file directly; no checkpoint file name is written
+anywhere in the bridge. The manifest's SHA-256 and the chosen entry are recorded in each run's
+`manifest.json` and in `public/data/run_info.json`.
+
+The checkpoint is loaded in place from the PPO repo, always with `device="cpu"` (the rush_hour
+checkpoints store `"cuda"`).
+
+### Reward label
+
+`reward_label.py` reads the checkpoint's stored `reward_config`:
+
+| Label | Stored reward | Source in the PPO repo |
+|---|---|---|
+| `ALIGNED` | queue_weight 4.0, throughput_weight 20.0, emergency_weight 1.0, emergency_delay_weight 0.5, gridlock_weight 0.0, max_wait_penalty 1.0, queue_scale 1.5 | `configs/reward.yaml` |
+| `ALIGNED (high-demand)` | the same, with queue_scale 2.5 | `configs/reward_high_demand.yaml` (heavy, video_detrac) |
+| `OLD` | anything else, or none | |
+
+Only `OLD` outputs are provisional; the UI shows the "Provisional — old-reward model" badge for
+them and nothing for either aligned label.
+
+### What the bridge deliberately overrides
+
+The bridge replays **our** T-junction at **our** cadence, not the setup the checkpoint was trained
+or deployed with. Each override is printed at start-up and listed under `overrides` in
+`manifest.json` (and, where the value changes, in `run_info.json`):
+
+| Field | Stored | Used by the bridge |
+|---|---|---|
+| checkpoint `ppo_config.device` | `cuda` (rush_hour) | `cpu` |
+| checkpoint `intersection_config.adjacency` | 4-arm, all ones | T-junction, North row/column zero |
+| checkpoint `intersection_config.roads` | DETRAC road_1–4 | our four clips (North blank) |
+| checkpoint `intersection_config.camera_config` | `configs/camera_pi.yaml` | `configs/camera_yolo26.yaml` |
+| checkpoint `intersection_config.decision_cadence` / `control_period_s` | `phase-end` / 5 s | fixed 30 s |
+| checkpoint `intersection_config.signal_output`, `lane_order` | | not used (no device) |
+| manifest `runner_contract.decision_cadence` | `phase-end` | fixed 30 s |
+
+Kept as the contract requires: `untrained_inputs: neutralize` and `state_dim: 131` (checked against
+the manifest's `runner_contract`; a mismatch stops the run).
+
+### evaluate_video_replay.py and the manifest
+
+Since 9e93789 the PPO repo's `evaluate_video_replay.py` reads the manifest while building its
+argument defaults, even when `--model` is passed, so it fails if the manifest is not in the
+configs directory. The bridge does not run that script: `runner/run_replay.py` imports
+`src.deployment.video_replay.PerceptionObservationAdapter` and the checkpoint helpers directly,
+and reads the manifest itself. `STS_CONFIGS_DIR` is never redirected, so any PPO code that does
+look for the manifest finds his own file.
+
+### Swapping models
+
+```bash
+cd bridge
+.venv/Scripts/python scripts/swap_model.py                     # manifest default (rush_hour today)
+.venv/Scripts/python scripts/swap_model.py --scenario normal   # another manifest entry
+.venv/Scripts/python scripts/swap_model.py --checkpoint "C:\path\to\file.pth"   # hand-delivered file
+```
+
+This prints the reward label (a loud warning if it is OLD), re-runs the PPO replay on the full
+clip (about 18 min on this laptop's CPU: 1077 s on 2026-10-18), re-runs `convert.py` and prints a summary. The
+round-robin run does not depend on the model and is reused. `--checkpoint` copies the file into
+`bridge/models/` (git-ignored) first; manifest entries are loaded in place. `--max-seconds 60`
+gives a quick check (convert then accepts the partial run: run again without it before
+committing); `--no-run` only picks and labels.
 
 ## Junction and signals
 
@@ -49,45 +121,72 @@ with `TODO(calibration)` comments; all outputs are labelled **uncalibrated**. Sp
 based with an assumed 25 px/m, "inbound" means moving down the image, and queue counts are
 rough.
 
-## Model
+## How to reproduce
 
-Until the lead's ALIGNED-reward checkpoint arrives, the replay uses the PPO repo's
-`models/ppo_normal_mlp_best.pth`, whose stored `reward_config` is the OLD reward. Every output
-from it is labelled **provisional (old reward)** and the UI shows a
-"Provisional — old-reward model" badge.
+Everything in `public/data/` comes from two replay runs and the PPO repo's result files at the
+pinned commit.
 
-A checkpoint is ALIGNED when its stored `reward_config` has queue_weight 4.0,
-throughput_weight 20.0, emergency_weight 1.0, emergency_delay_weight 0.5, gridlock_weight 0.0,
-max_wait_penalty 1.0 and queue_scale 1.5 (the PPO repo's `configs/reward.yaml`); anything else,
-or no stored reward, is OLD (`reward_label.py`).
+1. **PPO repo** at the pinned commit, clean, with LFS files:
+   `git -C <ppo_repo> rev-parse HEAD` must print `dfd7c5ec02a8eb94858c7c1cd9c858b863feedad` and
+   `git -C <ppo_repo> status --porcelain` must print nothing. The checkpoints are Git LFS files
+   (`git lfs pull` in the PPO repo, once).
+2. **Venv** with the exact versions used (Python 3.11.9, Windows, CPU):
+   ```bash
+   cd bridge
+   py -3.11 -m venv .venv
+   .venv/Scripts/python -m pip install -r requirements.txt
+   .venv/Scripts/python scripts/check_imports.py
+   ```
+3. **Media** (needs ffmpeg; the source clips go in `videos/`, they are not in git):
+   `.venv/Scripts/python scripts/prepare_media.py`
+4. **Both replays, then convert** (about 40 min):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File run_all.ps1     # Windows
+   ```
+   ```bash
+   ./run_all.sh                                             # Git Bash / Linux
+   ```
+   Pass a scenario (`-Scenario normal` / `./run_all.sh normal`) for another manifest entry.
+5. **Simulation section only** (no replay, seconds): `convert.py` regenerates
+   `simulation_metrics.json` together with the other files from the newest full runs:
+   `.venv/Scripts/python convert.py`
+6. **Tests:** `.venv/Scripts/python -B -m pytest -q -p no:cacheprovider tests`
 
-### Swapping in the aligned checkpoint
+`convert.py` is deterministic: its output depends only on the two run folders, the bridge config
+and the pinned PPO commit (no wall-clock time, no local paths; `generatedAt` is the newer run's
+own timestamp). Running it twice gives byte-identical JSON.
 
-```bash
-cd bridge
-.venv/Scripts/python scripts/swap_model.py --checkpoint "C:\path\to\aligned_checkpoint.pth"
-```
+### Seeds and remaining nondeterminism
 
-This copies the file into `bridge/models/` (git-ignored), prints its reward label (a loud
-warning if it is not ALIGNED), re-runs the PPO replay on the full clip (about 30–40 min on
-this laptop's CPU, see PROGRESS.md for measured times), re-runs `convert.py` and prints a summary.
-Add `--max-seconds 60` for a quick check (convert then accepts the partial run, so
-`public/data/` briefly holds only 60 s of PPO decisions: run again without it before committing),
-or `--no-run` to only copy and label. The round-robin run does not depend on the model and is
-reused. Then check the UI (`npm run build`, the "Provisional" badge disappears for an ALIGNED
-checkpoint) and commit the regenerated `public/data/*.json`.
+- Every replay seeds Python's `random`, NumPy and torch with `seed` (bridge.yaml, 0) and pins
+  torch to `torch_threads` (4) intra-op threads.
+- The policy acts deterministically (`select_action_deterministic`: argmax, no sampling), the
+  normaliser is frozen, and the governor and SignalProgram are deterministic.
+- **Still nondeterministic across machines:** YOLO26n and the policy run float32 on the CPU, so a
+  different CPU, BLAS build or thread count can change low-order bits of detection scores. A box
+  near the 0.25 confidence threshold or a near-tie between two phases can then flip, which would
+  change detections, tracks or a decision. On the same machine with the same thread count, the
+  replay is expected to repeat exactly; across machines, expect small differences in vehicle counts.
+- Wall-clock fields (`created_at`, latency, `wall_time_s`) differ every run; they reach
+  `public/data/` only as `generatedAt` and latency figures.
+- `converterSha256` hashes `convert.py` with line endings normalised to LF, so a Windows
+  checkout with `core.autocrlf=true` gives the same value.
+
+### What run_info.json records
+
+Model file name (no local path), its SHA-256, reward label and reward file, the manifest path,
+SHA-256 and chosen entry, PPO commit, bridge commit (and whether `bridge/` had uncommitted changes
+when the replay ran), `convert.py` SHA-256, SHA-256 of every config file the replay used, seeds and
+torch threads, decision cadence, every overridden field, calibration status, and package versions.
 
 ## Commands
 
 ```bash
 cd bridge
-py -3.11 -m venv .venv
-.venv/Scripts/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-.venv/Scripts/python -m pip install "gymnasium>=0.29,<1.0" "numpy>=1.26,<3.0" "pandas>=2.0" "matplotlib>=3.7" "scikit-learn>=1.3" "scipy>=1.11" "pyyaml>=6.0" "ultralytics>=8.1" "opencv-python>=4.8" "imageio-ffmpeg>=0.6" "psutil>=5.9" "pytest>=7.4" "traci==1.18.0" "sumolib==1.18.0" "tensorboard>=2.15" "lap>=0.5.12"
 .venv/Scripts/python scripts/check_imports.py           # imports + phase topology
 .venv/Scripts/python scripts/prepare_media.py           # CSV, normalised clips, blank North (needs ffmpeg)
 .venv/Scripts/python runner/run_replay.py --mode ppo --max-seconds 60          # smoke test
-.venv/Scripts/python runner/run_replay.py --mode ppo                           # full clip
+.venv/Scripts/python runner/run_replay.py --mode ppo [--scenario S]            # full clip
 .venv/Scripts/python runner/run_replay.py --mode round_robin                   # full clip
 .venv/Scripts/python convert.py                         # -> ../public/data/*.json
 .venv/Scripts/python scripts/check_alignment.py         # originals vs normalised clips at 0/300/590 s
@@ -106,14 +205,14 @@ py -3.11 -m venv .venv
   arm, green arms, vehicles per arm (detections, tracked records, unique tracks), queue per arm
   (normalised StateExtractor value and a rough vehicle count, both labelled), decision fields
   (proposed / governed phase, override + rule, requested duration), latency.
-- `<mode>_<timestamp>/manifest.json` – checkpoint path + sha256 + reward label, PPO repo commit,
-  full config, calibration status, cadence, clip durations, timings.
+- `<mode>_<timestamp>/manifest.json` – checkpoint path + sha256 + reward label, deployment
+  manifest sha256 + entry, overrides, seeds, bridge and PPO commits, config hashes, full config,
+  calibration status, cadence, clip durations, timings, package versions.
 - `ppo_runtime/` – where the PPO code's own logs/results/settings would go.
 
 `public/data/` (committed, read by the UI's StaticDataSource):
 `ppo_timeline.json`, `round_robin_timeline.json`, `observed_metrics.json`,
-`simulation_metrics.json` (copied from the PPO repo's `research/results/*.md`, with citations;
-SUMO is not re-run), `run_info.json`.
+`simulation_metrics.json`, `run_info.json`.
 
 ## What the numbers mean
 
@@ -123,5 +222,13 @@ not change the video. The dashboard therefore keeps two separate sections:
 - **Observed on Chennai footage** – what our runs actually output: vehicles detected per arm,
   decisions, switches per hour, green/yellow/red share per arm, governor overrides, model
   duration requests. It cannot show PPO beating round robin.
-- **Simulation (SUMO)** – PPO vs fixed time from the PPO repo's research results, with the
-  source file and the reward/checkpoint each row used.
+- **Simulation (SUMO)** – copied from the PPO repo at the pinned commit, every number with its
+  source file: the rush_hour benchmark against longest queue first and fixed time
+  (`research/results/aligned_rand.md`, CIs from `results/retrain_compare/rush_hour.md`), old vs
+  aligned models per scenario (`RETRAIN_RESULTS.md`, CIs from `results/retrain_compare/*.md`), the
+  deployed model across scenarios (`results/cross_scenario/MATRIX.md`, means only) and SUMO's own
+  measurements (`results/ground_truth/*.md`). The wording is generated from the numbers: rush_hour
+  throughput *matches* longest queue first (overlapping CIs), longest queue first keeps the shorter
+  per-decision queue, and the ground-truth count uses the PPO repo's rule. heavy and video_detrac
+  are marked as the high-demand reward. The PPO repo's scenario results are still being refined
+  for the paper.

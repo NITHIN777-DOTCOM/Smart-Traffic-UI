@@ -138,3 +138,43 @@ Unattended run started 2026-10-16 17:05 IST. Times are wall-clock IST.
    intersection point per arm first — it decides what counts as inbound), then re-run both modes.
 3. Optional: the real capture time of the clips (`capture_start_time`, currently the repo's
    assumed Tuesday 08:00).
+
+## 2026-10-18: aligned model from the deployment manifest (PPO repo dfd7c5e)
+
+- PPO repo at `dfd7c5e`, clean before and after every run. Model chosen by
+  `smart_traffic_ppo/configs/deployed_models.json` (sha256 d274bd74…, default_scenario
+  `rush_hour`) → `ppo_rush_hour_mlp_aligned_rand_101_final.pth` (sha256 0a1d71f2…, episode 3000),
+  reward label **ALIGNED**. Loaded on CPU (stored device `cuda`).
+- Overrides logged in the run manifest: stored device, the checkpoint's intersection_config
+  (4-arm DETRAC roads, `camera_pi.yaml`, phase-end / 5 s control period) and the manifest's
+  phase-end cadence → our T-junction profile and fixed 30 s cadence. `untrained_inputs:
+  neutralize` and state_dim 131 match the runner_contract.
+- First full run (`ppo_20261018_202147`) completed, but convert failed: the override list shared
+  its name with the governor-override counter, so the manifest stored `5` instead of the list.
+  Fixed (06aa4ae) and re-ran `scripts/swap_model.py`: `ppo_20261018_204045`, 600 s of clip,
+  1077 s wall (3.3 steps/s alone). The round-robin run `round_robin_20261016_173813` was reused.
+- Determinism: the two full runs on this laptop (seed 0, 4 torch threads) have identical traces,
+  3600/3600 rows equal apart from latency fields. Perception is also identical to the 2026-10-16
+  run with the old model (111044 detections, same unique tracks), which used torch's default
+  thread count.
+- `convert.py` run twice into separate folders: all five JSON files byte-identical to each other
+  and to `public/data/`; no local paths in any of them.
+
+**Old model (ppo_normal_mlp_best.pth, OLD) vs aligned (rush_hour, seed 101), same footage**
+
+| | Old | Aligned |
+|---|---|---|
+| Decisions | 20 | 20 |
+| Switches / extensions | 20 / 0 | 14 / 6 |
+| Proposed phases | NS-through 10, EW-through 10 (strict alternation) | EW-through 11, EW-protected 6, NS-protected 3 |
+| Applied phases | NS-through 10, EW-through 10 | EW-through 11, NS-through 4, NS-protected 3, EW-protected 2 |
+| Governor overrides | 1 (rule1 all-empty) | 5: rule4 no-consecutive-green ×4 (EW-protected → NS-through at 2:00, 4:00, 5:00, 7:30), rule1 all-empty ×1 (6:00, phase unchanged) |
+| Green share West / East / South | 42 / 42 / 42 % | 59 / 51 / 29 % |
+| Duration asked | 30 s ×19, 15 s ×1 | 15 s ×20 (logged only) |
+
+The aligned model mostly holds EW-through (West + East) and extends it, never proposes
+NS-through itself, and asks for 15 s every time, the same pattern the PPO repo's duration
+diagnostic reports (15 s bucket on 92-98 % of decisions, greens held by re-selection). Of the 7
+South greens, the model proposed 3 itself (NS-protected at 0:00, 1:00 and 6:00) and the governor's
+rule4 produced 4 by replacing a proposed EW-protected (2:00, 4:00, 5:00, 7:30). Open
+loop: this says what the model chose on this footage, not that it moves traffic better.

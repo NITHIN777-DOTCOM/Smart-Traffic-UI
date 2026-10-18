@@ -64,8 +64,11 @@ interface DataSource {
 - **static**: replays the recorded Chennai runs produced by the Python bridge (`bridge/`, see
   [bridge/README.md](bridge/README.md)) from `public/data/*.json`. The Control switch selects the
   PPO or round-robin timeline; device status is a placeholder. The dashboard shows
-  "Observed on Chennai footage" and "Simulation (SUMO)" separately, and a
-  "Provisional — old-reward model" badge appears while `run_info.json` says `provisional: true`.
+  "Observed on Chennai footage" and "Simulation (SUMO)" separately, and the model line names the
+  checkpoint the PPO repo's deployment manifest chose (`run_info.json` → `modelDisplay`). A
+  "Provisional — old-reward model" badge appears only while `run_info.json` says `provisional: true`
+  (an OLD-reward checkpoint). To regenerate `public/data/` see
+  [bridge/README.md → How to reproduce](bridge/README.md#how-to-reproduce).
 - **mock**: the deterministic simulator below (sample numbers).
 - **api**: the Pi gateway (not built yet).
 
