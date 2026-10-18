@@ -13,6 +13,11 @@ export function ModeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     source.getMode().then(setModeState, (e: Error) => setError(e.message))
+    // Another view (e.g. the Why PPO? panel's provider) may switch the same source.
+    return source.onModeChange((m) => {
+      setModeState(m)
+      setVersion((v) => v + 1)
+    })
   }, [source])
 
   const setMode = useCallback(

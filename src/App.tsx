@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom'
 import { Header } from './components/Header'
+import { WhyPpoPanel } from './components/WhyPpoPanel'
 import { NodeProvider } from './data/NodeProvider'
 import { nodeTitle, useNetwork } from './data/nodes'
 import { ControlPage } from './pages/ControlPage'
@@ -12,35 +13,39 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ 
 
 export function App() {
   return (
-    <Routes>
-      <Route
-        path="/"
-        element={
-          <>
-            <Header />
-            <NetworkPage />
-          </>
-        }
-      />
-      <Route path="/node/:id" element={<NodeLayout />}>
-        <Route index element={<Navigate to="live" replace />} />
-        <Route path="control" element={<ControlPage />} />
-        <Route path="live" element={<JunctionPage />} />
+    <>
+      <Routes>
         <Route
-          path="dashboard"
+          path="/"
           element={
-            <Suspense fallback={<main className="page muted">Loading dashboard…</main>}>
-              <DashboardPage />
-            </Suspense>
+            <>
+              <Header />
+              <NetworkPage />
+            </>
           }
         />
-      </Route>
-      {/* v1 routes: the single junction is now J1 (the network's default node). */}
-      <Route path="/junction" element={<DefaultNodeRedirect view="live" />} />
-      <Route path="/dashboard" element={<DefaultNodeRedirect view="dashboard" />} />
-      <Route path="/control" element={<DefaultNodeRedirect view="control" />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route path="/node/:id" element={<NodeLayout />}>
+          <Route index element={<Navigate to="live" replace />} />
+          <Route path="control" element={<ControlPage />} />
+          <Route path="live" element={<JunctionPage />} />
+          <Route
+            path="dashboard"
+            element={
+              <Suspense fallback={<main className="page muted">Loading dashboard…</main>}>
+                <DashboardPage />
+              </Suspense>
+            }
+          />
+        </Route>
+        {/* v1 routes: the single junction is now J1 (the network's default node). */}
+        <Route path="/junction" element={<DefaultNodeRedirect view="live" />} />
+        <Route path="/dashboard" element={<DefaultNodeRedirect view="dashboard" />} />
+        <Route path="/control" element={<DefaultNodeRedirect view="control" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      {/* Outside the routes: stays fixed while the pages change behind it. */}
+      <WhyPpoPanel />
+    </>
   )
 }
 

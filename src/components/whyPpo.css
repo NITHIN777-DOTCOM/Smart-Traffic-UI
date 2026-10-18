@@ -1,0 +1,289 @@
+/* Floating "Why PPO?" explainer: fixed over every page, raised, accent border, blurred backdrop. */
+
+.why-panel,
+.why-pill {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 1000;
+}
+
+.why-panel {
+  width: 360px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--card) 86%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+}
+
+.why-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.why-head h2 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--accent-light);
+}
+
+.why-head h2:focus {
+  outline: none;
+}
+
+.why-collapse {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.why-collapse:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+/* Same height on every slide (the tallest), so the panel does not jump while recording. */
+.why-slide {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 384px;
+}
+
+.why-slide h3 {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.why-unit {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.why-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.why-axis {
+  stroke: var(--divider);
+  stroke-width: 1;
+}
+
+.why-label {
+  fill: var(--muted);
+  font-size: 12px;
+}
+
+.why-label.strong {
+  fill: var(--text);
+}
+
+.why-value {
+  fill: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.why-value.small {
+  font-size: 11px;
+}
+
+.why-whisker line {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+
+.why-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.why-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.why-legend b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.why-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.why-sentence {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.why-bullets {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.why-foot {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.why-sources {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.why-sources summary {
+  cursor: pointer;
+  width: max-content;
+}
+
+.why-sources ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  overflow-wrap: anywhere;
+}
+
+.why-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--divider);
+}
+
+.why-step {
+  width: 36px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.why-step:hover {
+  border-color: var(--accent);
+}
+
+.why-dots {
+  display: flex;
+  gap: 8px;
+}
+
+.why-dot {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+  background: transparent;
+}
+
+.why-dot.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Small targets get a bigger hit area without growing the dot. */
+.why-dot {
+  position: relative;
+}
+
+.why-dot::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+.why-panel button:focus-visible,
+.why-pill:focus-visible,
+.why-sources summary:focus-visible {
+  outline: 2px solid var(--accent-light);
+  outline-offset: 2px;
+}
+
+.why-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--card) 86%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.why-pill:hover {
+  background: var(--card);
+}
+
+.why-pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* Pages can scroll their last content out from under the open panel. */
+html.why-open .page {
+  padding-bottom: calc(var(--why-h, 420px) + 40px);
+}
+
+/* Phones: a bottom sheet. */
+@media (max-width: 640px) {
+  .why-panel {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 72vh;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    border-bottom: none;
+    padding: 14px 16px 12px;
+  }
+
+  .why-slide {
+    min-height: 0;
+  }
+
+  .why-pill {
+    right: 16px;
+    bottom: 16px;
+  }
+}

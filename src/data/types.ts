@@ -336,7 +336,42 @@ export interface SimulationMetrics {
       source: string
     })[]
   }
+  /** The "Why PPO?" panel: four short slides, every value cited as file:line @ commit. */
+  whyPpo: WhyPpo
   sources: string[]
+}
+
+export interface WhyBar {
+  key: 'ppo' | 'lqf' | 'fixed'
+  label: string
+  value: number
+  /** 95% CI where the source gives one; null draws no whisker. */
+  ci?: [number, number] | null
+  greenRunS?: number
+  source: string
+}
+
+export interface WhyPpo {
+  commit: string
+  slides: [
+    { id: 'throughput'; title: string; unit: string; bars: WhyBar[]; sentence: string },
+    {
+      id: 'stranded'
+      title: string
+      unit: string
+      groups: {
+        scenario: string
+        highDemand: boolean
+        ppoBetter: boolean
+        ppo: { value: number; ci: [number, number]; source: string }
+        lqf: { value: number; ci: [number, number]; source: string }
+      }[]
+      sentence: string
+      sources: string[]
+    },
+    { id: 'switching'; title: string; unit: string; bars: WhyBar[]; sentence: string; sources: string[] },
+    { id: 'bottom'; title: string; bullets: string[]; footnote: string },
+  ]
 }
 
 export interface SeriesPoint {
@@ -367,6 +402,8 @@ export interface DataSource {
   getMetrics(range: MetricsRange): Promise<Metrics>
   /** Recorded-run provenance and results; null for sources without them (mock, api). */
   getEvidence(): Promise<Evidence | null>
+  /** Calls `cb` whenever the mode changes (from any view); returns an unsubscribe. */
+  onModeChange(cb: (m: Mode) => void): () => void
   /** Modes this source can run; a recorded source without an LQF run reports lqf: false. */
   getAvailableModes(): Promise<Record<Mode, boolean>>
 }

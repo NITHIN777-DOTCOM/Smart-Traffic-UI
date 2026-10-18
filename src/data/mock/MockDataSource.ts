@@ -51,6 +51,7 @@ export class MockDataSource implements DataSource {
   private readonly timelines: Record<Mode, Decision[]>
   private readonly clock: ClipClock
   private readonly listeners = new Set<() => void>()
+  private readonly modeListeners = new Set<(m: Mode) => void>()
   private metricsCache = new Map<MetricsRange, Metrics>()
 
   constructor(clock: ClipClock, nodeId: string) {
@@ -76,7 +77,13 @@ export class MockDataSource implements DataSource {
     this.mode = m
     saveMode(this.scope, m)
     this.listeners.forEach((l) => l())
+    this.modeListeners.forEach((l) => l(m))
     return m
+  }
+
+  onModeChange(cb: (m: Mode) => void): () => void {
+    this.modeListeners.add(cb)
+    return () => this.modeListeners.delete(cb)
   }
 
   getStatus(): Promise<DeviceStatus> {

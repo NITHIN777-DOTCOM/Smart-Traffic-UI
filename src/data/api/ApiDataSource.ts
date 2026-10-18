@@ -35,7 +35,17 @@ export class ApiDataSource implements DataSource {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mode: m }),
     })
+    this.modeListeners.forEach((l) => l(body.mode))
     return body.mode
+  }
+
+  // Mode changes made in this tab are reported here; changes made elsewhere arrive with the next
+  // GET /api/mode. TODO: push them from the Pi (e.g. a mode message on /ws/decisions).
+  private readonly modeListeners = new Set<(m: Mode) => void>()
+
+  onModeChange(cb: (m: Mode) => void): () => void {
+    this.modeListeners.add(cb)
+    return () => this.modeListeners.delete(cb)
   }
 
   // TODO: GET /api/status → DeviceStatus, including failsafe { active, applicable, reason } once the

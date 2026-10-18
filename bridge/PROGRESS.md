@@ -248,3 +248,28 @@ words in the data, the UI or the READMEs; 52/52 headless page checks at 1400 px 
 node control / live / dashboard, all three modes, persistence, keyboard selection, seeking, chart
 growth, bin sizes, whole-clip toggle, tooltip, legacy redirects, planned-node empty state, reduced
 motion, no console errors).
+
+## 2026-10-18: "Why PPO?" panel (branch feat/ui-v2)
+
+- Floating panel, outside `<Routes>`; follows the junction in the URL (else `defaultNode`). Data:
+  `simulation_metrics.json` → `whyPpo` from `convert.py` (`why_ppo`), every value cited as
+  `file:line @ dfd7c5e`, every sentence generated from the numbers.
+- **Deviations from the requested wording, because the PPO repo's files do not support it:**
+  - Slide 3: "with longer, steadier greens" → "with similar green runs (36.4 s vs 37.4 s)". PPO's
+    mean green run (RETRAIN_RESULTS.md:41) is 1 s *shorter* than LQF's (line 42); the paper's
+    table (paper.tex:741-742) has the same 36 s vs 37 s.
+  - Slide 2: "strands vehicles on quieter arms" → "strands 85–363 vehicles per episode". The paper
+    (paper.tex:685) says LQF "starves a movement while it keeps serving whichever queue is
+    longest"; nothing says which arms.
+  - Slide 2's chart shows vehicles halted per scenario; PPO is also lower in video_detrac, which
+    the "4 of 6" rule excludes (larger entry queue). The bold labels mark the 4 counted, with the
+    rule in a tooltip, so the chart and the sentence do not seem to disagree.
+- Omitted (not in his files): fixed-time switching and green run; fixed-time ground truth.
+- A mode change made anywhere now reaches every provider of that source (`onModeChange`), so the
+  panel collapses as soon as LQF or round robin is chosen on the Control page.
+- Charts are small inline SVG (no Recharts on every page); colours: PPO = accent, LQF `#b5b5b5`,
+  fixed time `#6e6e6e` (>= 3.3:1 on the card), values labelled on the bars.
+- Checks: convert twice → byte-identical; 40/40 panel checks (all four slides, prev/next, dots,
+  arrow keys, Escape, persistence across in-app navigation to every page, collapse/expand
+  remembered across reload, auto-collapse in LQF/RR, bottom sheet at 390 px, no console errors,
+  no banned words) and the 52 earlier page checks still pass.

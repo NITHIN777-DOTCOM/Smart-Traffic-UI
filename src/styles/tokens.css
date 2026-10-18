@@ -30,6 +30,12 @@
   --arm-east: #b77be0;
   --arm-south: #ffc860;
 
+  /* Controller series in the Why PPO? panel: PPO is the accent; LQF and fixed time are greys
+     told apart by lightness (all >= 3.3:1 on --card), and every bar is labelled directly. */
+  --series-ppo: var(--accent);
+  --series-lqf: #b5b5b5;
+  --series-fixed: #6e6e6e;
+
   /* Round-robin series in charts */
   --rr-line: #8a8a8a;
   --rr-bar: #5a5a5a;

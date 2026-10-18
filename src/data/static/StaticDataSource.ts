@@ -56,6 +56,7 @@ export class StaticDataSource implements DataSource {
   private readonly loaded: Promise<Loaded>
   private readonly clock: ClipClock
   private readonly listeners = new Set<() => void>()
+  private readonly modeListeners = new Set<(m: Mode) => void>()
   private history: ModeChange[] = []
 
   constructor(clock: ClipClock, base: string, nodeId: string) {
@@ -99,7 +100,13 @@ export class StaticDataSource implements DataSource {
     this.mode = m
     saveMode(this.scope, m)
     this.listeners.forEach((l) => l())
+    this.modeListeners.forEach((l) => l(m))
     return m
+  }
+
+  onModeChange(cb: (m: Mode) => void): () => void {
+    this.modeListeners.add(cb)
+    return () => this.modeListeners.delete(cb)
   }
 
   async getAvailableModes(): Promise<Record<Mode, boolean>> {
