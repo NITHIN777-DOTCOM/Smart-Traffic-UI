@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ClockControls, ClockScrub } from '../components/ClockControls'
+import { ScenarioReference } from '../components/ScenarioReference'
 import { DecisionCard } from '../components/junction/DecisionCard'
 import { FeedCard } from '../components/junction/FeedCard'
 import { RoadArm } from '../components/junction/RoadArm'
@@ -129,6 +130,8 @@ export function JunctionPage() {
           <div className="cell">{feed('south')}</div>
         </div>
       </div>
+
+      <ScenarioReference />
     </main>
   )
 }

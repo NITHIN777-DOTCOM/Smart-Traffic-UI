@@ -303,6 +303,14 @@ def test_simulation_wording_against_ppo_repo():
     cited += [g[side]["source"] for g in why["stranded"]["groups"] for side in ("ppo", "lqf")]
     assert all(re.search(r":\d+ @ " + cfg["ppo_commit"][:7], c) for c in cited)
     assert len(why["bottom"]["bullets"]) <= 3 and why["bottom"]["footnote"]
+    ref = sim["scenarioReference"]
+    assert ref["default"] == "rush_hour"
+    assert [s["label"] for s in ref["scenarios"]] == ["Rush hour", "Normal", "Unequal", "Emergency", "Heavy", "Video"]
+    rows = {s["scenario"]: [r["key"] for r in s["rows"]] for s in ref["scenarios"]}
+    assert rows["rush_hour"] == ["lqf", "ppo", "ppoOld"] and rows["normal"] == ["lqf", "ppo"]
+    rh = ref["scenarios"][0]
+    assert rh["best"]["halted"] == "ppo" and rh["best"]["entering"] == "lqf" and rh["best"]["done"] is None
+    assert all(re.search(r":\d+ @ ", r["source"]) for s in ref["scenarios"] for r in s["rows"])
 
 
 def test_latest_run_requires_full_clip(tmp_path):

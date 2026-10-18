@@ -494,3 +494,93 @@
   font-size: 14px;
   line-height: 1.45;
 }
+
+/* ---------- SUMO results reference card ---------- */
+
+.scenario-ref {
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.scenario-ref-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.scenario-ref-head h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.scenario-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button-lg);
+  background: var(--bg);
+}
+
+.scenario-tabs button {
+  padding: 7px 12px;
+  border: none;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.scenario-tabs button.on {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.scenario-tabs button:focus-visible {
+  outline: 2px solid var(--accent-light);
+  outline-offset: 2px;
+}
+
+.scenario-ref table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.scenario-ref th,
+.scenario-ref td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--divider);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.scenario-ref thead th {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.scenario-ref .num-col,
+.scenario-ref td.num {
+  text-align: right;
+}
+
+.scenario-ref tbody th {
+  font-weight: 500;
+}
+
+.scenario-ref strong {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.scenario-ref .ref-plain {
+  color: var(--muted);
+}

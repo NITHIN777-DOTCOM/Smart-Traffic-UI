@@ -338,7 +338,26 @@ export interface SimulationMetrics {
   }
   /** The "Why PPO?" panel: four short slides, every value cited as file:line @ commit. */
   whyPpo: WhyPpo
+  /** Live Junction reference card: paper Table 8 values per scenario, with CIs and citations. */
+  scenarioReference: ScenarioReference
   sources: string[]
+}
+
+export type RefColumn = 'halted' | 'entering' | 'lossS' | 'done' | 'stranded' | 'strandedLossS'
+
+export interface ScenarioReference {
+  /** The deployed model's scenario. */
+  default: string
+  columns: { key: RefColumn; label: string; better: 'lower' | 'higher' }[]
+  scenarios: {
+    scenario: string
+    label: string
+    rows: { key: 'lqf' | 'ppo' | 'ppoOld'; label: string; values: Record<RefColumn, Ci>; source: string }[]
+    /** Row key to bold per column (best mean with a 95% CI clear of the others), or null. */
+    best: Record<RefColumn, string | null>
+  }[]
+  rule: string
+  source: string
 }
 
 export interface WhyBar {

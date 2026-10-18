@@ -481,6 +481,62 @@ def why_ppo(show, commit: str, gt_rows: list[dict], better: list[str]) -> dict:
     return {"slides": [thr, halted, switching, bottom], "commit": commit}
 
 
+# Scenario reference card (Live Junction): the paper's Table 8 values, read from the files the
+# table cites (results/ground_truth/*.md), with their 95% CIs.
+REF_ORDER = (("rush_hour", "Rush hour"), ("normal", "Normal"), ("unequal", "Unequal"),
+             ("emergency", "Emergency"), ("heavy", "Heavy"), ("video_detrac", "Video"))
+REF_COLUMNS = (  # (key, source column, label, better)
+    ("halted", "Halting (veh)", "Halted", "lower"),
+    ("entering", "Waiting to enter", "Entering", "lower"),
+    ("lossS", "Time loss, all vehicles (s)", "Loss (s)", "lower"),
+    ("done", "Arrived", "Done", "higher"),
+    ("stranded", "Stranded", "Stranded", "lower"),
+    ("strandedLossS", "Stranded time loss (s)", "Stranded loss (s)", "lower"),
+)
+REF_ARMS = (("longest_queue_first", "lqf", "LQF"), ("new", "ppo", "PPO"), ("old", "ppoOld", "PPO old"))
+
+
+def best_row(values: dict[str, dict], better: str) -> str | None:
+    """The row whose mean is best and whose 95% CI is clear of every other row's; else None."""
+    keys = list(values)
+    pick = (min if better == "lower" else max)(keys, key=lambda k: values[k]["mean"])
+    b = values[pick]
+    for k in keys:
+        if k == pick:
+            continue
+        o = values[k]
+        clear = b["hi"] < o["lo"] if better == "lower" else b["lo"] > o["hi"]
+        if not clear:
+            return None
+    return pick
+
+
+def scenario_reference(show, commit: str, default: str) -> dict:
+    out = []
+    for scenario, label in REF_ORDER:
+        f = F_GROUND.format(s=scenario)
+        text = show(f)
+        table = {r["Arm"]: r for r in parse_md_table(text)}
+        rows = []
+        for arm, key, name in REF_ARMS:
+            if arm not in table or (key == "ppoOld" and scenario != "rush_hour"):
+                continue  # "PPO old" only for rush hour, as in the paper
+            r = table[arm]
+            rows.append({"key": key, "label": name,
+                         "values": {c: _ci(r[col]) for c, col, _, _ in REF_COLUMNS},
+                         "source": f"{f}:{line_no(text, f'| {arm} |')} @ {commit[:7]}"})
+        best = {c: best_row({r["key"]: r["values"][c] for r in rows}, better)
+                for c, _, _, better in REF_COLUMNS}
+        out.append({"scenario": scenario, "label": label, "rows": rows, "best": best})
+    return {
+        "default": default,
+        "columns": [{"key": c, "label": lbl, "better": b} for c, _, lbl, b in REF_COLUMNS],
+        "scenarios": out,
+        "rule": "Bold: the best mean in a column when its 95% CI is clear of every other row's.",
+        "source": f"{F_GROUND.format(s='<scenario>')} @ {commit[:7]} (paper Table 8 cites these files)",
+    }
+
+
 def simulation_metrics(cfg: dict, ppo_commit: str, replay_governor: str | None = None) -> dict:
     """The "Simulation (SUMO)" section, read with `git show` at the pinned PPO commit.
 
@@ -656,6 +712,7 @@ def simulation_metrics(cfg: dict, ppo_commit: str, replay_governor: str | None =
                                 "95% CIs clear of LQF's, and halted + waiting-to-enter is lower (the last measure was "
                                 "defined after the numbers were seen; descriptive)."},
         "whyPpo": why_ppo(show, commit, gt_rows, better),
+        "scenarioReference": scenario_reference(show, commit, dep_scn),
         "sources": [f"{s} @ {commit[:7]}" for s in sources],
     }
 

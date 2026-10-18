@@ -26,7 +26,7 @@
  "bridgeCommit": "06aa4ae95d792852c10a4864049bf59785781b5e",
  "bridgeDirtyAtRun": false,
  "lqfBridgeCommit": "38165c38bef989e9751fc739997a8eef08e0056d",
- "converterSha256": "cb99672298261cf168e16036e7ad5e148ad91e9c7e0a06bda042a8e18a541b3a",
+ "converterSha256": "6fb800225d55e96f6d8039d597a63e3ee345c57cdd180940a5e23d1170bddfa1",
  "configSha256": {
   "bridge/config/bridge.yaml": "af02567f44e87d66d424abfa3a74755ac0543b3d91768c8b99e960b60dab4314",
   "bridge/config/replay_tjunction.yaml": "5bc366846c8f494a5c12c2077a7ed628fc7bbcc4d8f377a7b8aa432446750fdb",
