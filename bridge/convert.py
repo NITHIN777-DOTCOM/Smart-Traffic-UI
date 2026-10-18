@@ -397,7 +397,7 @@ def simulation_metrics(cfg: dict, ppo_commit: str) -> dict:
             thr_result = "matches (95% CIs overlap)" if matches else ("higher" if p_t > l_t else "lower")
         else:
             thr_result = f"{'higher' if p_t > l_t else 'lower'} mean (no CI)"
-        cross_rows.append({"playedOn": s, **rewards[s], "ppoThroughput": p_t, "lqfThroughput": l_t,
+        cross_rows.append({"playedOn": s, "ppoThroughput": p_t, "lqfThroughput": l_t,
                            "ppoQueueT": p_q, "lqfQueueT": l_q, "throughputResult": thr_result,
                            "shorterQueueT": p_q < l_q, "source": cite(F_MATRIX)})
     shorter_q = [r["playedOn"] for r in cross_rows if r["shorterQueueT"]]
