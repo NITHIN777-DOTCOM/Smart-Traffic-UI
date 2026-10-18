@@ -1,15 +1,19 @@
 # Smart Traffic UI
 
-Frontend for the Smart Traffic patent demo: a T-junction (West, East, South arms) whose signals are driven either by a fixed round-robin cycle or by a PPO model fed by YOLO detections from three cameras.
+Frontend for the Smart Traffic patent demo: a network of junctions, of which one is live today — J1, a Chennai T-junction (West, East, South arms) — whose signals are driven by one of three controllers: a PPO model fed by YOLO detections from three cameras, Longest Queue First (the arm with the longest queue gets green), or a fixed round-robin cycle.
 
 Stack: React 19 · Vite 6 · TypeScript · React Router · Recharts.
 
-| Route        | Page          | What it shows                                                                          |
-| ------------ | ------------- | -------------------------------------------------------------------------------------- |
-| `/`          | Control       | PPO / round-robin mode switch, device status, recent mode changes                       |
-| `/junction`  | Live Junction | Animated top-down T-junction, three synced camera feeds, current decision, scrub bar    |
-| `/dashboard` | Dashboard     | KPI tiles, queue / throughput / wait / signal-share charts, model decision log          |
+| Route                  | Page          | What it shows                                                                                     |
+| ---------------------- | ------------- | ------------------------------------------------------------------------------------------------- |
+| `/`                    | Network       | Animated top-down map of the corridor J0 — J1 — J2: J1 live, J0/J2 planned; the entry page          |
+| `/node/:id/control`    | Control       | PPO model / Longest Queue First / Round robin selector, device and fail-safe status, mode history   |
+| `/node/:id/live`       | Live Junction | Animated T-junction, three synced camera feeds, current decision (and why LQF chose it), scrub bar  |
+| `/node/:id/dashboard`  | Dashboard     | Observed results for the selected mode, per-arm charts that grow with playback, SUMO results       |
 
+The v1 routes `/junction` and `/dashboard` redirect to J1 (`nodes.json` → `defaultNode`).
+
+![Network](docs/screenshots/network.png)
 ![Control](docs/screenshots/control.png)
 ![Live Junction](docs/screenshots/junction.png)
 ![Dashboard](docs/screenshots/dashboard.png)
@@ -41,7 +45,7 @@ videos/approach_south.mp4
 - A missing file shows a dark "Video feed" placeholder instead of the video.
 - To host the clips elsewhere (CDN, the Pi, …) set `VITE_VIDEO_BASE_URL`, e.g. `VITE_VIDEO_BASE_URL=https://example.com/clips/`.
 
-All three videos, the decision timeline and the car animation follow one shared clip clock (`src/data/clock.ts`); play/pause and the scrub bar on the Live Junction page drive all of them together.
+All three videos, the decision timeline, the car animation, the network map and the dashboard charts follow one shared clip clock (`src/data/clock.ts`); play/pause and the scrub bars drive all of them together. With recorded data the clock takes its length from `run_info.json` (`clipS`).
 
 ## Data layer
 
@@ -61,16 +65,44 @@ interface DataSource {
 
 `VITE_DATA_SOURCE` picks the source: `static` (default), `mock` or `api`.
 
-- **static**: replays the recorded Chennai runs produced by the Python bridge (`bridge/`, see
-  [bridge/README.md](bridge/README.md)) from `public/data/*.json`. The Control switch selects the
-  PPO or round-robin timeline; device status is a placeholder. The dashboard shows
-  "Observed on Chennai footage" and "Simulation (SUMO)" separately, and the model line names the
-  checkpoint the PPO repo's deployment manifest chose (`run_info.json` → `modelDisplay`). A
-  "Provisional — old-reward model" badge appears only while `run_info.json` says `provisional: true`
-  (an OLD-reward checkpoint). To regenerate `public/data/` see
-  [bridge/README.md → How to reproduce](bridge/README.md#how-to-reproduce).
-- **mock**: the deterministic simulator below (sample numbers).
+- **static**: replays the recorded runs produced by the Python bridge (`bridge/`, see
+  [bridge/README.md](bridge/README.md)) from `public/data/nodes/<id>/*.json`. The Control selector
+  picks the PPO, LQF or round-robin timeline; device status is a placeholder and the fail-safe
+  reads "n/a (recorded replay, no device)". The dashboard shows "Observed on Chennai footage" (for
+  the selected mode) and "Simulation (SUMO)" separately, and the model line names the checkpoint
+  the PPO repo's deployment manifest chose (`run_info.json` → `modelDisplay`). A "Provisional —
+  old-reward model" badge appears only while `run_info.json` says `provisional: true`. LQF is
+  offered only when its replay exists (`run_info.json` → `modes.lqf`); it is never invented. To
+  regenerate the data see [bridge/README.md → How to reproduce](bridge/README.md#how-to-reproduce).
+- **mock**: the deterministic simulator below (sample numbers; it has PPO, LQF and round-robin
+  timelines, and its metrics compare PPO with round robin only).
 - **api**: the Pi gateway (not built yet).
+
+### Modes
+
+`Mode = 'ppo' | 'lqf' | 'round_robin'`. The selection is per junction and remembered in
+`localStorage` (`stc.mode.<source>.<node>`, best effort: blocked storage just falls back to PPO).
+Every option's one-line description comes from the data: the PPO and LQF intervals from
+`run_info.json`, the round-robin timing from `round_robin_timeline.json` → `cycle`.
+
+### Nodes and the network page
+
+`public/data/nodes.json` describes the network: for each junction its `id`, `name`, `status`
+(`live` / `planned`), grid `position`, `arms`, `dataDir` and `neighbours` (which of its arms leads to
+which neighbour, and the neighbour's arm at the other end). The map, the node cards and the
+`/node/:id/*` routes are all generated from it. Planned nodes have no `dataDir`; the UI shows them
+greyed with "Planned — not deployed" and an empty state, never traffic. The links between neighbours
+are labelled "Neighbour data sharing — design only (paper §7), not implemented".
+
+**Adding a junction** needs a config entry and a data folder, no code:
+
+1. Add the node to `public/data/nodes.json` (`status: "live"`, `dataDir: "nodes/<id>/"`, its
+   `position`, `arms` and `neighbours`; add the reverse neighbour entry on the node it connects to).
+2. Produce its data: set `node_id: <id>` in `bridge/config/bridge.yaml` (with that junction's clips
+   and calibration), run `bridge/run_all.ps1` (or `.sh`), and commit `public/data/nodes/<id>/`.
+
+UI defaults (chart bins 10 s, offered 5 / 10 / 30 s; the nodes file; the storage key) live in
+`src/config/ui.ts`; the LQF re-check interval (30 s) is `lqf_interval_s` in `bridge/config/bridge.yaml`.
 
 A `Decision` is a green segment: `arms: Arm[]` can hold two arms (the EW-through phase greens West
 and East together), and `yellowS` / `allRedS` give its clearance.
@@ -82,8 +114,12 @@ src/data/
   signals.ts            signal rules: green → 3 s yellow → 2 s all-red; one or more arms green
   clock.ts              shared 10-minute clip clock
   hooks.ts              React hooks (useMode, useStatus, useDecision, useMetrics, useEvidence, useClock)
+  nodes.ts              nodes.json loader, links between neighbours
+  NodeProvider.tsx      scopes a view to one live node: its data source and selected mode
+  modeText.ts           mode descriptions and the round-robin cycle text, from the data
+  bins.ts               groups the 5 s series into chart bins
   static/
-    StaticDataSource.ts the default source: recorded runs in public/data/
+    StaticDataSource.ts the default source: recorded runs in public/data/nodes/<id>/
   mock/
     MockDataSource.ts   simulated sample data (VITE_DATA_SOURCE=mock)
     ppo_timeline.json   ~10-min PPO decision timeline (generated)
@@ -98,15 +134,16 @@ To regenerate the PPO timeline after changing the simulator: `node scripts/gen-p
 
 ## Switching to the real API
 
-1. Create `.env.local`:
+1. Create `.env.local` (a per-node gateway can also be set as `apiBaseUrl` in `nodes.json`):
    ```
    VITE_DATA_SOURCE=api
    VITE_API_BASE_URL=http://<pi-ip>:<port>
    ```
 2. Implement or confirm the endpoints in `src/data/api/ApiDataSource.ts`:
-   - `GET /api/mode` → `{ mode }`
+   - `GET /api/mode` → `{ mode }` (`'ppo' | 'lqf' | 'round_robin'`)
+   - `GET /api/modes` → `{ ppo, lqf, round_robin }` booleans *(proposed)*
    - `POST /api/mode` `{ mode }` → `{ mode }` (respond after the yellow + all-red clearance)
-   - `GET /api/status` → `DeviceStatus`
+   - `GET /api/status` → `DeviceStatus`, with `failsafe: { active, applicable, reason }` (the header shows a red "Fail-safe (all-red)" chip while `active`)
    - `GET /api/mode/history` → `ModeChange[]` *(proposed)*
    - `GET /api/metrics?range=clip|session` → `Metrics` *(proposed)*
    - WebSocket `/ws/decisions`: one `Decision` JSON per message
@@ -114,7 +151,7 @@ To regenerate the PPO timeline after changing the simulator: `node scripts/gen-p
 
 ## Deploying to GitHub Pages
 
-`npm run deploy` builds and publishes `dist/` to the `gh-pages` branch. The build copies `index.html` to `404.html` so deep links like `/junction` work. The videos are not deployed (see above), so feeds show the placeholder unless `VITE_VIDEO_BASE_URL` points somewhere public.
+`npm run deploy` builds and publishes `dist/` to the `gh-pages` branch. The build copies `index.html` to `404.html` so deep links like `/node/J1/live` work. The videos are not deployed (see above), so feeds show the placeholder unless `VITE_VIDEO_BASE_URL` points somewhere public.
 
 ## Other docs
 

@@ -178,3 +178,73 @@ diagnostic reports (15 s bucket on 92-98 % of decisions, greens held by re-selec
 South greens, the model proposed 3 itself (NS-protected at 0:00, 1:00 and 6:00) and the governor's
 rule4 produced 4 by replacing a proposed EW-protected (2:00, 4:00, 5:00, 7:30). Open
 loop: this says what the model chose on this footage, not that it moves traffic better.
+
+## 2026-10-18: UI v2 — LQF mode, mode selector, network page, live charts (branch feat/ui-v2)
+
+Worked unattended on `feat/ui-v2` (from `v1-replay-aligned` = 11d708d, tag untouched; nothing
+committed to or pushed to `main`). PPO repo at `dfd7c5e`, `git status --porcelain` empty at the
+start, after the LQF run and at the end.
+
+**Decisions**
+
+- **LQF is the bridge's own rule, not the PPO repo's baseline.** `src/baselines/longest_queue.py`
+  scores NS/EW movement groups split by `trajectory_pattern` (camera turn share, uncalibrated
+  here), with no legality mask, so it maximises summed group demand rather than "the arm with the
+  longest queue". `bridge/lqf.py` implements the arm rule; the repo controller's pick is logged per
+  decision (`repo_lqf_phase`) and agrees on 19 of 20 checks on our footage.
+- **Tie-breaks** (documented in `lqf.py`): queues rounded to 4 dp; a tied arm that is green now
+  wins (all-zero → keep the green); then West, East, South; among legal phases serving the winner,
+  most total served queue, then lower index. So West/East → EW-through, South → NS-through.
+- **Initial state** for LQF = the same as PPO (West green at t = 0 from the assumed timing). The
+  first check at 0:00 found East longest, so LQF switched EW-protected → EW-through with a
+  clearance even though West stays green in both phases: the rule switches whenever the winner is
+  not already green.
+- **LQF run once, full clip** (`lqf_20261018_214038`, 600 s, 1084 s wall, first attempt). The PPO
+  (`ppo_20261018_204045`) and round-robin (`round_robin_20261016_173813`) runs were reused.
+- The running replay hashed config files at its *end*; to keep its record exact, `bridge.yaml`'s
+  new `node_id` line was held back until the run finished, and `run_replay.py` now hashes configs
+  at the start.
+- **Data per node**: `public/data/nodes/J1/` (convert.py → `node_id` in bridge.yaml); the old
+  `public/data/*.json` files are deleted; `public/data/nodes.json` is hand-written config.
+- **Facts from data, not typed**: round-robin cycle (`round_robin_timeline.json` → `cycle`), clip
+  length (`run_info.clipS`, the clock adopts it), PPO/LQF intervals, camera inputs label, the
+  manifest cadence note, the governor note (from RETRAIN_RESULTS.md "--governor disabled"), seed and
+  episode counts (parsed from retrain_compare's header).
+- **Chart colours**: the arm tokens were re-stepped to differ in lightness (OKLab L 0.58 / 0.68 /
+  0.86: `#008f8f`, `#b77be0`, `#ffc860`). Validated on the card surface with the dataviz validator:
+  chroma, CVD (worst ΔE 12.2) and normal-vision (23.8) separation and contrast pass; the
+  "lightness band" check flags the spread by design (it was asked for). Lines also differ in dash
+  (solid / dashed / dotted).
+- **Charts**: bins only appear once their window has completed (`completedBins`); the y axis is
+  fixed for the whole clip (`niceAxis`) so it does not jump while growing; the chart components are
+  memoised and get new data only when a bin completes, not on every 200 ms clock tick.
+- **Mock source**: gained a simulated LQF timeline (sample data); its metrics still compare PPO and
+  round robin only, and the mock dashboard says so when LQF is selected.
+- **Phone width**: the network map keeps a readable minimum width and pans inside its card,
+  starting centred on J1; the page itself never scrolls sideways. Node cards below the map carry
+  the same information.
+- Not done / out of scope: no real browser extension was available, so page checks ran in headless
+  Chrome driven over the DevTools protocol (52 automated checks + screenshots read by eye).
+
+**Behaviour on the J1 footage** (open loop: what each controller chose, not which moves traffic better)
+
+| | PPO (aligned, rush_hour 101) | LQF | Round robin (assumed) |
+|---|---|---|---|
+| Decisions / checks / greens | 20 | 20 | 20 |
+| Switches · extensions | 14 · 6 | 11 · 9 | 19 · — |
+| Switches per hour | 84 | 66 | 114 |
+| Green share West / East / South | 59 / 51 / 29 % | 55 / 55 / 36 % | 29 / 29 / 25 % |
+| Longest red West | 32 s (0:03–0:35) | 62 s (1:03–2:05) | 62 s |
+| Longest red East | 95 s (0:00–1:35, clip start) | 62 s (1:03–2:05) | 62 s |
+| Longest red South | 117 s (8:03–10:00, clip end) | 92 s (2:03–3:35) | 62 s |
+
+LQF's longest queue was South 8×, East 7×, West 5×; 2 ties (kept the current green). On this
+footage LQF's longest red per arm (92 s) is shorter than PPO's (117 s, which runs into the clip
+end), and round robin caps every arm at 62 s by construction.
+
+**Checks**: bridge tests 20 passed; `npm run build` and `npm run lint` clean; convert run twice →
+all six files byte-identical, and identical to `public/data/nodes/J1/`; no local paths; no banned
+words in the data, the UI or the READMEs; 52/52 headless page checks at 1400 px and 390 px (network,
+node control / live / dashboard, all three modes, persistence, keyboard selection, seeking, chart
+growth, bin sizes, whole-clip toggle, tooltip, legacy redirects, planned-node empty state, reduced
+motion, no console errors).

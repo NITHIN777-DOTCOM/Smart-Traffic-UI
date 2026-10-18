@@ -1,8 +1,10 @@
 # Bridge: PPO repo → Smart Traffic UI
 
-Runs the PPO repo's video replay (YOLO26n perception → StateExtractor → PPO policy →
-safety governor → SignalProgram) on the Chennai T-junction clips and turns the result into
-the static JSON the UI reads from `public/data/`.
+Runs the PPO repo's video replay (YOLO26n perception → StateExtractor → controller →
+SignalProgram) on the Chennai T-junction clips for three controllers — the PPO model (with the
+safety governor), Longest Queue First, and an assumed round-robin cycle — and turns the result
+into the static JSON the UI reads from `public/data/nodes/<node_id>/` (`node_id: J1` in
+`config/bridge.yaml`; the network itself is `public/data/nodes.json`).
 
 **PPO repo:** `C:\Users\Juju\Desktop\Smart-Traffic-PPO` (path set once in
 `config/bridge.yaml`, key `ppo_repo`; env `PPO_REPO` overrides).
@@ -114,6 +116,31 @@ committing); `--no-run` only picks and labels.
   time. Used as the round-robin controller and for the PPO run's initial signal state
   (West green at t = 0) and time-since-green inputs.
 
+## Controllers (`run_replay.py --mode`)
+
+| Mode | Who picks the green | Interval | Governor |
+|---|---|---|---|
+| `ppo` | the deployment-manifest PPO model | `decision_interval_s` (30 s) | on |
+| `lqf` | the arm with the longest queue estimate | `lqf_interval_s` (30 s) | not used |
+| `round_robin` | `data/assumed_signals.csv` (assumed timing) | fixed cycle | not used |
+
+**Longest Queue First** is the rule a traffic officer applies by eye, implemented in `lqf.py`.
+Every `lqf_interval_s` it reads each arm's `queue_length` from the same StateExtractor state the
+model sees (normalised, uncalibrated) and gives green to the legal phase serving the arm with the
+longest queue. Same arm still longest (it is already green) → the green is extended, no yellow;
+otherwise 3 s yellow + 2 s all-red, then the new green. Deterministic tie-breaks: queues are
+compared rounded to 4 decimals; a tied arm that is green now wins (with every queue at 0 the
+current green just continues), then West, East, South; among the legal phases serving the winner,
+the one serving the most total queue, then the lower index — so West or East → EW-through,
+South → NS-through. Each decision records the queues, the winning arm and the tie rule.
+
+The PPO repo's `src/baselines/longest_queue.py` is **not** reused: it scores the four NS/EW
+movement groups, splits each approach's queue by `trajectory_pattern` (a camera-estimated turn
+share, uncalibrated here) and applies no legality mask, so it picks the group with the largest
+summed demand rather than the arm with the longest queue. Its pick is logged next to ours
+(`repo_lqf_phase`); on the J1 footage the two agree on 19 of 20 checks. The paper notes that LQF
+can starve quieter arms (§5.3); the dashboard shows each arm's longest red for every mode.
+
 ## Calibration
 
 Postponed. `config/calibration.yaml` holds every calibration value (the PPO repo's defaults)
@@ -123,8 +150,8 @@ rough.
 
 ## How to reproduce
 
-Everything in `public/data/` comes from two replay runs and the PPO repo's result files at the
-pinned commit.
+Everything in `public/data/nodes/J1/` comes from three replay runs (PPO, LQF, round robin) and
+the PPO repo's result files at the pinned commit. `public/data/nodes.json` is hand-written config.
 
 1. **PPO repo** at the pinned commit, clean, with LFS files:
    `git -C <ppo_repo> rev-parse HEAD` must print `dfd7c5ec02a8eb94858c7c1cd9c858b863feedad` and
@@ -139,7 +166,7 @@ pinned commit.
    ```
 3. **Media** (needs ffmpeg; the source clips go in `videos/`, they are not in git):
    `.venv/Scripts/python scripts/prepare_media.py`
-4. **Both replays, then convert** (about 40 min):
+4. **All three replays, then convert** (about 1 h; ~18 min per replay on this laptop):
    ```powershell
    powershell -ExecutionPolicy Bypass -File run_all.ps1     # Windows
    ```
@@ -147,21 +174,22 @@ pinned commit.
    ./run_all.sh                                             # Git Bash / Linux
    ```
    Pass a scenario (`-Scenario normal` / `./run_all.sh normal`) for another manifest entry.
-5. **Simulation section only** (no replay, seconds): `convert.py` regenerates
-   `simulation_metrics.json` together with the other files from the newest full runs:
-   `.venv/Scripts/python convert.py`
+5. **Convert only** (no replay, seconds): `convert.py` regenerates every file, including
+   `simulation_metrics.json`, from the newest full run of each mode:
+   `.venv/Scripts/python convert.py`. Without a full LQF run it marks LQF unavailable and writes
+   no `lqf_timeline.json`; it never invents LQF data.
 6. **Tests:** `.venv/Scripts/python -B -m pytest -q -p no:cacheprovider tests`
 
-`convert.py` is deterministic: its output depends only on the two run folders, the bridge config
-and the pinned PPO commit (no wall-clock time, no local paths; `generatedAt` is the newer run's
-own timestamp). Running it twice gives byte-identical JSON.
+`convert.py` is deterministic: its output depends only on the run folders, the bridge config and
+the pinned PPO commit (no wall-clock time, no local paths; `generatedAt` is the newest run's own
+timestamp). Running it twice gives byte-identical JSON (checked on 2026-10-18 for all six files).
 
 ### Seeds and remaining nondeterminism
 
 - Every replay seeds Python's `random`, NumPy and torch with `seed` (bridge.yaml, 0) and pins
   torch to `torch_threads` (4) intra-op threads.
 - The policy acts deterministically (`select_action_deterministic`: argmax, no sampling), the
-  normaliser is frozen, and the governor and SignalProgram are deterministic.
+  normaliser is frozen, and the governor, LQF and SignalProgram are deterministic.
 - **Still nondeterministic across machines:** YOLO26n and the policy run float32 on the CPU, so a
   different CPU, BLAS build or thread count can change low-order bits of detection scores. A box
   near the 0.25 confidence threshold or a near-tie between two phases can then flip, which would
@@ -169,15 +197,19 @@ own timestamp). Running it twice gives byte-identical JSON.
   replay is expected to repeat exactly; across machines, expect small differences in vehicle counts.
 - Wall-clock fields (`created_at`, latency, `wall_time_s`) differ every run; they reach
   `public/data/` only as `generatedAt` and latency figures.
+- Config files are hashed when a replay starts, so an edit made while it runs is not recorded as
+  the file it used.
 - `converterSha256` hashes `convert.py` with line endings normalised to LF, so a Windows
   checkout with `core.autocrlf=true` gives the same value.
 
 ### What run_info.json records
 
-Model file name (no local path), its SHA-256, reward label and reward file, the manifest path,
-SHA-256 and chosen entry, PPO commit, bridge commit (and whether `bridge/` had uncommitted changes
-when the replay ran), `convert.py` SHA-256, SHA-256 of every config file the replay used, seeds and
-torch threads, decision cadence, every overridden field, calibration status, and package versions.
+Node id, which modes have a run, model file name (no local path), its SHA-256, reward label and
+reward file, the manifest path, SHA-256 and chosen entry, PPO commit, bridge commit for the PPO and
+the LQF replay (and whether `bridge/` had uncommitted changes when the PPO replay ran),
+`convert.py` SHA-256, SHA-256 of every config file the replay used, seeds and torch threads, the
+PPO and LQF intervals and clip length, every overridden field and the cadence note, camera inputs,
+calibration status, fail-safe status, and package versions.
 
 ## Commands
 
@@ -187,8 +219,9 @@ cd bridge
 .venv/Scripts/python scripts/prepare_media.py           # CSV, normalised clips, blank North (needs ffmpeg)
 .venv/Scripts/python runner/run_replay.py --mode ppo --max-seconds 60          # smoke test
 .venv/Scripts/python runner/run_replay.py --mode ppo [--scenario S]            # full clip
+.venv/Scripts/python runner/run_replay.py --mode lqf                           # full clip
 .venv/Scripts/python runner/run_replay.py --mode round_robin                   # full clip
-.venv/Scripts/python convert.py                         # -> ../public/data/*.json
+.venv/Scripts/python convert.py                         # -> ../public/data/nodes/<node_id>/*.json
 .venv/Scripts/python scripts/check_alignment.py         # originals vs normalised clips at 0/300/590 s
 .venv/Scripts/python -B -m pytest -q -p no:cacheprovider tests
 ```
@@ -204,24 +237,26 @@ cd bridge
 - `<mode>_<timestamp>/trace.jsonl` – one row per perception step (6 Hz): clip time, aspects per
   arm, green arms, vehicles per arm (detections, tracked records, unique tracks), queue per arm
   (normalised StateExtractor value and a rough vehicle count, both labelled), decision fields
-  (proposed / governed phase, override + rule, requested duration), latency.
+  (PPO: proposed / governed phase, override + rule, requested duration; LQF: queues compared,
+  winning arm, tie rule, the PPO repo's LQF pick), latency.
 - `<mode>_<timestamp>/manifest.json` – checkpoint path + sha256 + reward label, deployment
   manifest sha256 + entry, overrides, seeds, bridge and PPO commits, config hashes, full config,
   calibration status, cadence, clip durations, timings, package versions.
 - `ppo_runtime/` – where the PPO code's own logs/results/settings would go.
 
-`public/data/` (committed, read by the UI's StaticDataSource):
-`ppo_timeline.json`, `round_robin_timeline.json`, `observed_metrics.json`,
-`simulation_metrics.json`, `run_info.json`.
+`public/data/nodes/<node_id>/` (committed, read by the UI's StaticDataSource):
+`ppo_timeline.json`, `lqf_timeline.json`, `round_robin_timeline.json` (with the cycle),
+`observed_metrics.json`, `simulation_metrics.json`, `run_info.json`.
 
 ## What the numbers mean
 
 The footage is recorded, so the replay is **open loop**: the signals the controllers choose do
 not change the video. The dashboard therefore keeps two separate sections:
 
-- **Observed on Chennai footage** – what our runs actually output: vehicles detected per arm,
-  decisions, switches per hour, green/yellow/red share per arm, governor overrides, model
-  duration requests. It cannot show PPO beating round robin.
+- **Observed on Chennai footage** – what our runs actually output, for the selected mode:
+  vehicles detected per arm, decisions, switches per hour, green/yellow/red share per arm, the
+  longest red per arm, governor overrides (PPO), why each arm won (LQF). It cannot show which
+  controller moves traffic better.
 - **Simulation (SUMO)** – copied from the PPO repo at the pinned commit, every number with its
   source file: the rush_hour benchmark against longest queue first and fixed time
   (`research/results/aligned_rand.md`, CIs from `results/retrain_compare/rush_hour.md`), old vs
