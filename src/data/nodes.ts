@@ -97,3 +97,47 @@ export function useNetwork(): { network: Network | null; error: string | null } 
 export function nodeTitle(n: NodeDef): string {
   return n.name && n.name !== n.id ? `${n.id} · ${n.name}` : n.id
 }
+
+/** public/data/map.json: the illustrative city map the network page draws. */
+export interface MapLayout {
+  label: string
+  viewBox: [number, number, number, number]
+  water: { id: string; path: string }[]
+  parks: { id: string; path: string }[]
+  /** [x, y, width, height] */
+  blocks: [number, number, number, number][]
+  roads: { class: 'arterial' | 'street' | 'lane'; width: number; points: [number, number][] }[]
+  pins: { node: string; x: number; y: number; shape?: string }[]
+  compass?: { x: number; y: number }
+}
+
+let mapCached: Promise<MapLayout> | null = null
+
+export function loadMap(): Promise<MapLayout> {
+  if (!mapCached) {
+    mapCached = fetch(`${DATA_ROOT}${UI_CONFIG.mapFile}`).then(async (res) => {
+      if (!res.ok) throw new Error(`Could not load ${UI_CONFIG.mapFile}: ${res.status}`)
+      return (await res.json()) as MapLayout
+    })
+    mapCached.catch(() => {
+      mapCached = null
+    })
+  }
+  return mapCached
+}
+
+export function useMapLayout(): { map: MapLayout | null; error: string | null } {
+  const [map, setMap] = useState<MapLayout | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    loadMap().then(
+      (m) => live && setMap(m),
+      (e: Error) => live && setError(e.message),
+    )
+    return () => {
+      live = false
+    }
+  }, [])
+  return { map, error }
+}

@@ -13,37 +13,74 @@
   height: auto;
 }
 
-/* ---------- Roads, same look as the Live Junction page ---------- */
+/* ---------- Illustrative city map (GTA-minimap style) ---------- */
 
-.net-road {
-  fill: var(--road);
+.city-map {
+  padding: 0;
 }
 
-.net-box {
-  fill: var(--road);
-  stroke: var(--sidewalk);
+.city-base {
+  fill: #0f1216;
+}
+
+.city-block {
+  fill: #1b1f25;
+}
+
+.city-block.alt {
+  fill: #1f242b;
+}
+
+.city-park {
+  fill: #183326;
+  stroke: #21452f;
   stroke-width: 2;
 }
 
-.net-lane {
-  stroke: var(--lane-mark);
-  stroke-width: 2;
-  stroke-dasharray: 14 12;
-  opacity: 0.6;
-}
-
-.net-stop {
-  stroke: var(--stop-line);
+.city-water {
+  fill: #13304a;
+  stroke: #1d4566;
   stroke-width: 3;
 }
 
-/* Neighbour data sharing is a design, not a system: a faint moving pulse. */
+.city-road {
+  fill: none;
+  stroke-linecap: square;
+}
+
+.city-road.arterial {
+  stroke: #4a4f58;
+}
+
+.city-road.street {
+  stroke: #353a42;
+}
+
+.city-road.lane {
+  stroke: #2c3037;
+}
+
+.city-centreline {
+  fill: none;
+  stroke: #6b6f76;
+  stroke-width: 1.5;
+  stroke-dasharray: 10 12;
+}
+
+/* Neighbour links: dashed, design only. */
+.city-link {
+  stroke: var(--accent-light);
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+  opacity: 0.55;
+}
+
 .net-pulse {
   stroke: var(--accent-light);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-dasharray: 2 46;
-  opacity: 0.55;
+  opacity: 0.7;
   animation: net-pulse 2.4s linear infinite;
 }
 
@@ -53,21 +90,41 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .net-pulse {
-    animation: none;
-  }
-}
-
-.net-link-label {
+.city-link-label {
   fill: var(--muted);
   font-size: 13px;
 }
 
-/* ---------- Live node ---------- */
+.city-label {
+  fill: var(--muted);
+  font-size: 14px;
+  letter-spacing: 0.5px;
+}
 
-.net-node-link {
+.city-compass circle {
+  fill: rgba(15, 18, 22, 0.8);
+  stroke: var(--border);
+}
+
+.city-compass path {
+  fill: var(--accent);
+}
+
+.city-compass text {
+  fill: var(--muted);
+  font-size: 9px;
+}
+
+/* ---------- Pins ---------- */
+
+.net-node-link,
+.net-planned {
   cursor: pointer;
+}
+
+.net-node-link:focus,
+.net-planned:focus {
+  outline: none;
 }
 
 .net-focus {
@@ -76,91 +133,96 @@
   stroke-width: 3;
 }
 
-.net-node-link:hover .net-focus {
+.net-node-link:hover .net-focus,
+.net-planned:hover .net-focus {
   stroke: var(--border);
 }
 
-.net-node-link:focus {
-  outline: none;
-}
-
-.net-node-link:focus-visible .net-focus {
+.net-node-link:focus-visible .net-focus,
+.net-planned:focus-visible .net-focus {
   stroke: var(--accent-light);
 }
 
-.net-node-title {
+.pin-dot {
+  fill: var(--accent);
+  stroke: #ffffff;
+  stroke-width: 3;
+}
+
+/* Two staggered rings expanding from the live pin. */
+.pin-pulse {
+  fill: none;
+  stroke: var(--accent-light);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pin-pulse 2s ease-out infinite;
+}
+
+.pin-pulse.late {
+  animation-delay: 1s;
+}
+
+@keyframes pin-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(3.2);
+    opacity: 0;
+  }
+}
+
+.pin-tag {
+  fill: rgba(15, 18, 22, 0.88);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.pin-title {
   fill: var(--text);
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
 }
 
-.net-arm-label {
-  fill: var(--text);
-  font-size: 13px;
-}
-
-.net-mode {
+.pin-sub {
   fill: var(--accent-light);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 12px;
 }
 
-.net-head {
-  fill: #0e0e0e;
-  stroke: var(--border);
-}
-
-.net-lamp {
-  opacity: 0.22;
-}
-
-.net-lamp.lit {
-  opacity: 1;
-}
-
-.net-lamp-red {
-  fill: var(--sig-red);
-}
-
-.net-lamp-yellow {
-  fill: var(--sig-yellow);
-}
-
-.net-lamp-green {
-  fill: var(--sig-green);
-}
-
-/* ---------- Planned nodes: greyed, never any traffic ---------- */
-
-.net-planned {
-  cursor: pointer;
-}
-
-.net-planned:focus {
-  outline: none;
-}
-
-.net-planned-box {
-  fill: var(--card);
+.pin-planned {
+  fill: #3a3f47;
   stroke: var(--muted);
   stroke-width: 2;
-  stroke-dasharray: 6 5;
+  stroke-dasharray: 3 3;
 }
 
-.net-planned:hover .net-planned-box,
-.net-planned:focus-visible .net-planned-box {
+.net-planned:hover .pin-planned,
+.net-planned:focus-visible .pin-planned {
   stroke: var(--accent-light);
 }
 
-.net-planned-id {
+.pin-planned-id {
   fill: var(--muted);
-  font-size: 22px;
+  font-size: 15px;
   font-weight: 600;
 }
 
-.net-planned-label {
+.pin-planned-label {
   fill: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .net-pulse,
+  .pin-pulse {
+    animation: none;
+  }
+
+  .pin-pulse {
+    opacity: 0.5;
+  }
 }
 
 .planned-panel {
@@ -254,4 +316,8 @@
     width: max-content;
     max-width: calc(100vw - 64px);
   }
+}
+
+.city-map .map-hint {
+  margin: 10px 12px 0;
 }

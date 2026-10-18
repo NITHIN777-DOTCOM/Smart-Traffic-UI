@@ -5,6 +5,8 @@
 export const UI_CONFIG = {
   /** Network definition, relative to the data root. */
   nodesFile: 'nodes.json',
+  /** Illustrative city map for the network page (roads, blocks, pin positions). */
+  mapFile: 'map.json',
   /** Dashboard per-arm charts: default bin size and the sizes offered, clip seconds. */
   chartBinS: 10,
   chartBinOptions: [5, 10, 30] as const,
