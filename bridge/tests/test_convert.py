@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -291,6 +292,17 @@ def test_simulation_wording_against_ppo_repo():
                for r in sim[sec]["rows"])
     assert all(cfg["ppo_commit"][:7] in r["source"] for r in sim["rushHour"]["rows"])
     assert sim["refinedNote"]
+    why = {sl["id"]: sl for sl in sim["whyPpo"]["slides"]}
+    assert list(why) == ["throughput", "stranded", "switching", "bottom"]
+    assert why["throughput"]["sentence"].startswith("Matches longest-queue-first")
+    assert [b["key"] for b in why["throughput"]["bars"]] == ["ppo", "lqf", "fixed"]
+    assert why["throughput"]["bars"][2]["ci"] is None                      # no CI in the source: none drawn
+    assert [b["key"] for b in why["switching"]["bars"]] == ["ppo", "lqf"]  # no fixed-time switching exists
+    assert "4 of 6" in why["stranded"]["sentence"]
+    cited = [b["source"] for k in ("throughput", "switching") for b in why[k]["bars"]]
+    cited += [g[side]["source"] for g in why["stranded"]["groups"] for side in ("ppo", "lqf")]
+    assert all(re.search(r":\d+ @ " + cfg["ppo_commit"][:7], c) for c in cited)
+    assert len(why["bottom"]["bullets"]) <= 3 and why["bottom"]["footnote"]
 
 
 def test_latest_run_requires_full_clip(tmp_path):

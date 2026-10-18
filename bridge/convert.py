@@ -379,6 +379,108 @@ def _reward_of(entry: dict) -> dict:
             "rewardLabel": "ALIGNED (high-demand, queue_scale 2.5)" if high else "ALIGNED (queue_scale 1.5)"}
 
 
+F_PAPER = "paper.tex"
+WHY_FOOTNOTE = ("Simulation (SUMO) results; the recorded footage is open-loop and shows each controller's choices, "
+                "not traffic outcomes.")
+
+
+def line_no(text: str, *needles: str) -> int:
+    """1-based number of the first line containing every needle (for file:line citations)."""
+    for i, line in enumerate(text.splitlines(), 1):
+        if all(n in line for n in needles):
+            return i
+    raise SystemExit(f"citation not found: {needles}")
+
+
+def why_ppo(show, commit: str, gt_rows: list[dict], better: list[str]) -> dict:
+    """The "Why PPO?" panel: four short slides, every number cited as file:line @ commit.
+
+    Values that do not exist in the PPO repo's files (e.g. fixed-time switching or fixed-time
+    ground truth) are left out, never filled in. Sentences are generated from the numbers.
+    """
+    at = lambda rel, n: f"{rel}:{n} @ {commit[:7]}"  # noqa: E731
+
+    # 1. Throughput, rush_hour (benchmark): PPO and LQF with CIs, fixed time without.
+    f_rh = F_COMPARE.format(s="rush_hour")
+    rh_text, ar_text = show(f_rh), show(F_ALIGNED_RAND)
+    rh = {r["Arm"]: r for r in parse_md_table(rh_text)}
+    comp = {r["Controller"]: r for r in parse_md_table(ar_text, "## Comparison")}
+    ppo, lqf = _ci(rh["new"]["Throughput (95% CI)"]), _ci(rh["longest_queue_first"]["Throughput (95% CI)"])
+    fixed = _num(comp["fixed_time"]["Throughput"])
+    matches = _overlap(ppo, lqf)
+    above = round((ppo["mean"] / fixed - 1) * 100 / 10) * 10
+    thr = {
+        "id": "throughput", "title": "Throughput", "unit": "vehicles per episode (rush_hour, SUMO)",
+        "bars": [
+            {"key": "ppo", "label": "PPO", "value": ppo["mean"], "ci": [ppo["lo"], ppo["hi"]],
+             "source": at(f_rh, line_no(rh_text, "| new |"))},
+            {"key": "lqf", "label": "LQF", "value": lqf["mean"], "ci": [lqf["lo"], lqf["hi"]],
+             "source": at(f_rh, line_no(rh_text, "| longest_queue_first |"))},
+            {"key": "fixed", "label": "Fixed time", "value": fixed, "ci": None,
+             "source": at(F_ALIGNED_RAND, line_no(ar_text, "| fixed_time |"))},
+        ],
+        "sentence": (f"{'Matches' if matches else 'Differs from'} longest-queue-first, ~{above}% above fixed timing."),
+    }
+
+    # 2. Vehicles stopped, SUMO ground truth: PPO vs LQF per scenario (no fixed-time ground truth exists).
+    groups, stranded = [], []
+    for r in gt_rows:
+        f = F_GROUND.format(s=r["scenario"])
+        text = show(f)
+        groups.append({
+            "scenario": r["scenario"], "highDemand": r["highDemand"], "ppoBetter": r["ppoBetter"],
+            "ppo": {"value": r["ppo"]["halted"]["mean"], "ci": [r["ppo"]["halted"]["lo"], r["ppo"]["halted"]["hi"]],
+                    "source": at(f, line_no(text, "| new |"))},
+            "lqf": {"value": r["lqf"]["halted"]["mean"], "ci": [r["lqf"]["halted"]["lo"], r["lqf"]["halted"]["hi"]],
+                    "source": at(f, line_no(text, "| longest_queue_first |"))},
+        })
+        stranded.append(r["lqf"]["stranded"]["mean"])
+    lo, hi = round(min(stranded)), round(max(stranded))
+    paper = show(F_PAPER)
+    halted = {
+        "id": "stranded", "title": "Stranded vehicles", "unit": "vehicles halted, mean per second (SUMO ground truth)",
+        "groups": groups,
+        "sentence": (f"LQF keeps serving the longest queue and strands {lo}–{hi} vehicles per episode; "
+                     f"PPO keeps fewer stopped in {len(better)} of {len(gt_rows)} scenarios."),
+        "sources": [at(F_PAPER, line_no(paper, "it starves a"))],
+    }
+
+    # 3. Switching, rush_hour: the green-time table (no fixed-time switching figure exists).
+    rt = show(F_RETRAIN)
+    sw = {r["Policy"]: r for r in parse_md_table(rt)}
+    ppo_row = sw["**mean of three**"]
+    lqf_row = next(v for k, v in sw.items() if "longest_queue_first" in k)
+    p_sw, l_sw = _num(ppo_row["Switch %"]), _num(lqf_row["Switch %"])
+    p_g, l_g = _num(ppo_row["Green run"]), _num(lqf_row["Green run"])
+    ratio = p_sw / l_sw
+    often = "about half as often" if 0.4 <= ratio <= 0.6 else f"{round(ratio * 100)}% as often"
+    greens = ("similar green runs" if abs(p_g - l_g) <= 2 else "longer green runs" if p_g > l_g else "shorter green runs")
+    switching = {
+        "id": "switching", "title": "Steadier signals", "unit": "% of decisions that switch phase (rush_hour, SUMO)",
+        "bars": [
+            {"key": "ppo", "label": "PPO", "value": p_sw, "greenRunS": p_g,
+             "source": at(F_RETRAIN, line_no(rt, "**mean of three**"))},
+            {"key": "lqf", "label": "LQF", "value": l_sw, "greenRunS": l_g,
+             "source": at(F_RETRAIN, line_no(rt, "`longest_queue_first` (reference)"))},
+        ],
+        "sentence": (f"PPO switches {often} ({p_sw:g}% vs {l_sw:g}% of decisions), with {greens} "
+                     f"({p_g:g} s vs {l_g:g} s)."),
+        "sources": [at(F_PAPER, line_no(paper, "Longest-queue-first &", "92"))],
+    }
+
+    bottom = {
+        "id": "bottom", "title": "Bottom line",
+        "bullets": [
+            f"{'Same' if matches else 'Different'} throughput as longest-queue-first, the rule an officer applies by eye "
+            f"({ppo['mean']:g} vs {lqf['mean']:g}).",
+            f"~{above}% more throughput than fixed timing ({ppo['mean']:g} vs {fixed:g}).",
+            f"Fewer vehicles stopped than LQF in {len(better)} of {len(gt_rows)} scenarios, switching {often}.",
+        ],
+        "footnote": WHY_FOOTNOTE,
+    }
+    return {"slides": [thr, halted, switching, bottom], "commit": commit}
+
+
 def simulation_metrics(cfg: dict, ppo_commit: str, replay_governor: str | None = None) -> dict:
     """The "Simulation (SUMO)" section, read with `git show` at the pinned PPO commit.
 
@@ -553,6 +655,7 @@ def simulation_metrics(cfg: dict, ppo_commit: str, replay_governor: str | None =
                         "rule": "PPO counts as better when its halted vehicles and its time loss are both lower with "
                                 "95% CIs clear of LQF's, and halted + waiting-to-enter is lower (the last measure was "
                                 "defined after the numbers were seen; descriptive)."},
+        "whyPpo": why_ppo(show, commit, gt_rows, better),
         "sources": [f"{s} @ {commit[:7]}" for s in sources],
     }
 

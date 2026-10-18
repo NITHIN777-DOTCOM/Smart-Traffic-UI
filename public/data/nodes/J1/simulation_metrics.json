@@ -959,6 +959,218 @@
   ],
   "rule": "PPO counts as better when its halted vehicles and its time loss are both lower with 95% CIs clear of LQF's, and halted + waiting-to-enter is lower (the last measure was defined after the numbers were seen; descriptive)."
  },
+ "whyPpo": {
+  "slides": [
+   {
+    "id": "throughput",
+    "title": "Throughput",
+    "unit": "vehicles per episode (rush_hour, SUMO)",
+    "bars": [
+     {
+      "key": "ppo",
+      "label": "PPO",
+      "value": 533.5,
+      "ci": [
+       528.2,
+       538.6
+      ],
+      "source": "smart_traffic_ppo/results/retrain_compare/rush_hour.md:11 @ dfd7c5e"
+     },
+     {
+      "key": "lqf",
+      "label": "LQF",
+      "value": 530.9,
+      "ci": [
+       526.9,
+       534.2
+      ],
+      "source": "smart_traffic_ppo/results/retrain_compare/rush_hour.md:12 @ dfd7c5e"
+     },
+     {
+      "key": "fixed",
+      "label": "Fixed time",
+      "value": 314.4,
+      "ci": null,
+      "source": "smart_traffic_ppo/research/results/aligned_rand.md:23 @ dfd7c5e"
+     }
+    ],
+    "sentence": "Matches longest-queue-first, ~70% above fixed timing."
+   },
+   {
+    "id": "stranded",
+    "title": "Stranded vehicles",
+    "unit": "vehicles halted, mean per second (SUMO ground truth)",
+    "groups": [
+     {
+      "scenario": "rush_hour",
+      "highDemand": false,
+      "ppoBetter": true,
+      "ppo": {
+       "value": 75.37,
+       "ci": [
+        74.64,
+        76.14
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/rush_hour.md:8 @ dfd7c5e"
+      },
+      "lqf": {
+       "value": 80.09,
+       "ci": [
+        79.34,
+        80.83
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/rush_hour.md:7 @ dfd7c5e"
+      }
+     },
+     {
+      "scenario": "normal",
+      "highDemand": false,
+      "ppoBetter": true,
+      "ppo": {
+       "value": 18.95,
+       "ci": [
+        18.61,
+        19.29
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/normal.md:8 @ dfd7c5e"
+      },
+      "lqf": {
+       "value": 33.47,
+       "ci": [
+        33.38,
+        33.57
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/normal.md:7 @ dfd7c5e"
+      }
+     },
+     {
+      "scenario": "heavy",
+      "highDemand": true,
+      "ppoBetter": false,
+      "ppo": {
+       "value": 161.43,
+       "ci": [
+        161.16,
+        161.7
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/heavy.md:8 @ dfd7c5e"
+      },
+      "lqf": {
+       "value": 161.41,
+       "ci": [
+        161.06,
+        161.77
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/heavy.md:7 @ dfd7c5e"
+      }
+     },
+     {
+      "scenario": "unequal",
+      "highDemand": false,
+      "ppoBetter": true,
+      "ppo": {
+       "value": 12.8,
+       "ci": [
+        12.57,
+        13.04
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/unequal.md:8 @ dfd7c5e"
+      },
+      "lqf": {
+       "value": 39.44,
+       "ci": [
+        39.34,
+        39.55
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/unequal.md:7 @ dfd7c5e"
+      }
+     },
+     {
+      "scenario": "emergency",
+      "highDemand": false,
+      "ppoBetter": true,
+      "ppo": {
+       "value": 21.54,
+       "ci": [
+        20.25,
+        22.89
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/emergency.md:8 @ dfd7c5e"
+      },
+      "lqf": {
+       "value": 33.71,
+       "ci": [
+        33.57,
+        33.86
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/emergency.md:7 @ dfd7c5e"
+      }
+     },
+     {
+      "scenario": "video_detrac",
+      "highDemand": true,
+      "ppoBetter": false,
+      "ppo": {
+       "value": 104.36,
+       "ci": [
+        104.03,
+        104.67
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/video_detrac.md:8 @ dfd7c5e"
+      },
+      "lqf": {
+       "value": 119.92,
+       "ci": [
+        119.41,
+        120.36
+       ],
+       "source": "smart_traffic_ppo/results/ground_truth/video_detrac.md:7 @ dfd7c5e"
+      }
+     }
+    ],
+    "sentence": "LQF keeps serving the longest queue and strands 85–363 vehicles per episode; PPO keeps fewer stopped in 4 of 6 scenarios.",
+    "sources": [
+     "paper.tex:685 @ dfd7c5e"
+    ]
+   },
+   {
+    "id": "switching",
+    "title": "Steadier signals",
+    "unit": "% of decisions that switch phase (rush_hour, SUMO)",
+    "bars": [
+     {
+      "key": "ppo",
+      "label": "PPO",
+      "value": 43.0,
+      "greenRunS": 36.4,
+      "source": "smart_traffic_ppo/RETRAIN_RESULTS.md:41 @ dfd7c5e"
+     },
+     {
+      "key": "lqf",
+      "label": "LQF",
+      "value": 92.0,
+      "greenRunS": 37.4,
+      "source": "smart_traffic_ppo/RETRAIN_RESULTS.md:42 @ dfd7c5e"
+     }
+    ],
+    "sentence": "PPO switches about half as often (43% vs 92% of decisions), with similar green runs (36.4 s vs 37.4 s).",
+    "sources": [
+     "paper.tex:742 @ dfd7c5e"
+    ]
+   },
+   {
+    "id": "bottom",
+    "title": "Bottom line",
+    "bullets": [
+     "Same throughput as longest-queue-first, the rule an officer applies by eye (533.5 vs 530.9).",
+     "~70% more throughput than fixed timing (533.5 vs 314.4).",
+     "Fewer vehicles stopped than LQF in 4 of 6 scenarios, switching about half as often."
+    ],
+    "footnote": "Simulation (SUMO) results; the recorded footage is open-loop and shows each controller's choices, not traffic outcomes."
+   }
+  ],
+  "commit": "dfd7c5ec02a8eb94858c7c1cd9c858b863feedad"
+ },
  "sources": [
   "smart_traffic_ppo/results/cross_scenario/MATRIX.md @ dfd7c5e",
   "smart_traffic_ppo/RETRAIN_RESULTS.md @ dfd7c5e",
