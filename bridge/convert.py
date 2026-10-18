@@ -12,6 +12,10 @@ Reads the newest bridge/out/ppo_* and bridge/out/round_robin_* run folders (trac
   run_info.json                                 model, reward label, provisional flag, ...
 
 Only real run output is converted. Nothing here invents model decisions.
+
+The output depends only on the two run folders, the bridge config and the pinned PPO
+commit (no wall-clock time, no absolute paths), so running it twice gives byte-identical
+files.
 """
 from __future__ import annotations
 
@@ -19,11 +23,11 @@ import argparse
 import json
 import re
 from collections import Counter
-from datetime import datetime
 from pathlib import Path
 
 from bridge_common import (ARMS, ASSUMED_LABEL, BRIDGE_DIR, CYCLE, GREEN_S, SLOT_S, YELLOW_S, ALL_RED_S,
-                           load_config, ppo_app, ui_path)
+                           file_sha256, load_config, ppo_show, ui_path)
+from reward_label import ALIGNED_HIGH_DEMAND, is_aligned
 
 LOWER = {a: a.lower() for a in ARMS}
 OBSERVED_LABEL = "Observed on Chennai footage"
@@ -264,46 +268,209 @@ def parse_md_table(text: str, heading: str | None = None) -> list[dict]:
 
 
 def _num(cell: str) -> float:
-    return float(re.match(r"[-+]?\d+(\.\d+)?", cell.replace("**", "").strip()).group(0))
+    return float(re.search(r"[-+]?\d+(\.\d+)?", cell.replace("**", "").strip()).group(0))
+
+
+def _ci(cell: str) -> dict:
+    """'474.7 (465.5, 484.5)' -> {mean, lo, hi}; a bare number gets lo = hi = None."""
+    nums = [float(x) for x in re.findall(r"[-+]?\d+(?:\.\d+)?", cell.replace("**", ""))]
+    return {"mean": nums[0], "lo": nums[1] if len(nums) > 2 else None, "hi": nums[2] if len(nums) > 2 else None}
+
+
+def _old_new(cell: str) -> tuple[float | None, float | None]:
+    """'474.7 → 533.5' / '— → 591.1' / '1.648 → 1.668 (n.s.)' -> (old, new)."""
+    old, new = (part.strip() for part in cell.replace("**", "").split("→", 1))
+    pick = lambda s: _num(s) if re.search(r"\d", s) else None  # noqa: E731
+    return pick(old), pick(new)
+
+
+def _overlap(a: dict, b: dict) -> bool:
+    return a["lo"] <= b["hi"] and b["lo"] <= a["hi"]
+
+
+SCENARIOS = ("rush_hour", "normal", "heavy", "unequal", "emergency", "video_detrac")
+APP = "smart_traffic_ppo"
+F_MATRIX = f"{APP}/results/cross_scenario/MATRIX.md"
+F_RETRAIN = f"{APP}/RETRAIN_RESULTS.md"
+F_COMPARE = f"{APP}/results/retrain_compare/{{s}}.md"
+F_ALIGNED_RAND = f"{APP}/research/results/aligned_rand.md"
+F_GROUND = f"{APP}/results/ground_truth/{{s}}.md"
+F_DEPLOYED = f"{APP}/configs/deployed_models.json"
+REFINED_NOTE = ("The scenario results are still being refined for the paper; these numbers are the PPO repo's "
+                "state at the cited commit and may change.")
+
+
+def _reward_of(entry: dict) -> dict:
+    high = entry.get("reward_config") == "configs/reward_high_demand.yaml"
+    return {"rewardFile": entry.get("reward_config"), "highDemand": high,
+            "rewardLabel": "ALIGNED (high-demand, queue_scale 2.5)" if high else "ALIGNED (queue_scale 1.5)"}
 
 
 def simulation_metrics(cfg: dict, ppo_commit: str) -> dict:
-    app = ppo_app(cfg)
-    aligned_path = app / "research" / "results" / "aligned.md"
-    baselines_path = app / "research" / "results" / "baselines.md"
-    comp = {r["Controller"]: r for r in parse_md_table(aligned_path.read_text(encoding="utf-8"), "## Comparison")}
-    base = {r["Controller"]: r for r in parse_md_table(baselines_path.read_text(encoding="utf-8"))}
+    """The "Simulation (SUMO)" section, read with `git show` at the pinned PPO commit.
 
-    def row(name, src, key):
-        r = src[key]
-        return {"controller": name, "queue": _num(r.get("Queue") or r.get("Queue (95% CI)")),
-                "wait": _num(r.get("Wait") or r.get("Wait (95% CI)")),
-                "throughput": _num(r.get("Throughput") or r.get("Throughput (95% CI)")),
-                "emergencyWait": _num(r.get("Emerg. wait"))}
+    Every number carries its source file; the commit is recorded once per file list.
+    Nothing is re-simulated, and the wording is generated from the numbers.
+    """
+    commit = cfg["ppo_commit"]
+    show = lambda rel: ppo_show(cfg, rel, commit)  # noqa: E731
+    cite = lambda rel: f"{rel} @ {commit[:7]}"  # noqa: E731
+    deployed = json.loads(show(F_DEPLOYED))
+    dep_scn = deployed["default_scenario"]
+    rewards = {s: _reward_of(deployed["scenarios"][s]) for s in SCENARIOS}
 
-    rel = lambda p: p.relative_to(ppo_app(cfg).parent).as_posix()  # noqa: E731
+    # --- rush_hour benchmark: aligned policy vs the classical controllers ---------------
+    rh = {r["Arm"]: r for r in parse_md_table(show(F_COMPARE.format(s="rush_hour")))}
+    comp = {r["Controller"]: r for r in parse_md_table(show(F_ALIGNED_RAND), "## Comparison")}
+    ci_tbl = {r["Metric"]: r for r in parse_md_table(show(F_ALIGNED_RAND))}
+    ppo_thr = _ci(rh["new"]["Throughput (95% CI)"])
+    lqf_thr = _ci(rh["longest_queue_first"]["Throughput (95% CI)"])
+    assert abs(ppo_thr["mean"] - _ci(ci_tbl["throughput"]["aligned+rand MLP @3000 (95% CI)"])["mean"]) < 0.1
+    matches = _overlap(ppo_thr, lqf_thr)
+    baseline_rows = []
+    for name, key in (("PPO, aligned reward (rush_hour model, 3 seeds)", "PPO MLP @3000 (aligned+rand)"),
+                      ("PPO, old reward (research run, 3 seeds)", "PPO MLP @3000 (old reward)"),
+                      ("Longest queue first", "longest_queue_first"),
+                      ("Fixed time", "fixed_time")):
+        r = comp[key]
+        row = {"controller": name, "queue": _num(r["Queue"]), "wait": _num(r["Wait"]),
+               "throughput": _num(r["Throughput"]), "emergencyWait": _num(r["Emerg. wait"]),
+               "throughputCi": None, "source": cite(F_ALIGNED_RAND)}
+        if key.startswith("PPO MLP @3000 (aligned"):
+            row["throughputCi"] = [ppo_thr["lo"], ppo_thr["hi"]]
+            row["source"] = f"{cite(F_ALIGNED_RAND)}; CI: {cite(F_COMPARE.format(s='rush_hour'))}"
+        elif key == "longest_queue_first":
+            row["throughputCi"] = [lqf_thr["lo"], lqf_thr["hi"]]
+            row["source"] = f"{cite(F_ALIGNED_RAND)}; CI: {cite(F_COMPARE.format(s='rush_hour'))}"
+        baseline_rows.append(row)
+    lqf_q, ppo_q = _num(comp["longest_queue_first"]["Queue"]), _num(comp["PPO MLP @3000 (aligned+rand)"]["Queue"])
+    rush_claim = (f"rush_hour throughput: PPO {ppo_thr['mean']:.1f} (95% CI {ppo_thr['lo']:.1f}–{ppo_thr['hi']:.1f}) "
+                  f"{'matches' if matches else 'differs from'} longest queue first {lqf_thr['mean']:.1f} "
+                  f"(95% CI {lqf_thr['lo']:.1f}–{lqf_thr['hi']:.1f})"
+                  + ("; the intervals overlap, so this is a tie." if matches else "; the intervals do not overlap."))
+    queue_claim = (f"On the benchmark's per-decision queue, longest queue first has the shorter queue "
+                   f"({lqf_q:.3f} vs PPO {ppo_q:.3f}, rush_hour).")
+
+    # --- old vs aligned, every scenario (mean of 3 seeds) ------------------------------
+    decisions = {r["Scenario"]: r for r in parse_md_table(show(F_RETRAIN), "## Decisions")}
+    retrain_rows = []
+    for s in SCENARIOS:
+        d = decisions[s]
+        f = F_COMPARE.format(s=s)
+        text = show(f)
+        arms = {r["Arm"]: r for r in parse_md_table(text)}
+        paired = {}
+        if "## New minus old, paired" in text:
+            for r in parse_md_table(text, "## New minus old, paired"):
+                lo, hi = (float(x) for x in re.findall(r"[-+]?\d+(?:\.\d+)?", r["95% CI"]))
+                paired[r["Metric"]] = {"change": _num(r["Change"]), "ci": [lo, hi], "verdict": r[""] or None}
+        thr_old, thr_new = _old_new(d["Throughput old → new"])
+        q_old, q_new = _old_new(d["Queue old → new"]) if "→" in d["Queue old → new"] else (None, None)
+        w_old, w_new = _old_new(d["Wait old → new"]) if "→" in d["Wait old → new"] else (None, None)
+        new_ci = _ci(arms["new"]["Throughput (95% CI)"])
+        old_ci = _ci(arms["old"]["Throughput (95% CI)"]) if "old" in arms else None
+        retrain_rows.append({
+            "scenario": s, **rewards[s],
+            "decision": d["Decision"].replace("**", ""),
+            "throughputOld": thr_old, "throughputNew": thr_new,
+            "throughputOldCi": [old_ci["lo"], old_ci["hi"]] if old_ci else None,
+            "throughputNewCi": [new_ci["lo"], new_ci["hi"]],
+            "queueOld": q_old if q_old is not None else (_num(arms["old"]["Queue"]) if "old" in arms else None),
+            "queueNew": q_new if q_new is not None else _num(arms["new"]["Queue"]),
+            "waitOld": w_old if w_old is not None else (_num(arms["old"]["Wait"]) if "old" in arms else None),
+            "waitNew": w_new if w_new is not None else _num(arms["new"]["Wait"]),
+            "paired": {k: paired[k] for k in ("throughput", "avg_queue", "avg_wait") if k in paired},
+            "source": f"{cite(F_RETRAIN)} (## Decisions); CIs: {cite(f)}",
+        })
+
+    # --- deployed model across scenarios (MATRIX.md, means only) -----------------------
+    matrix = show(F_MATRIX)
+    thr = {r["trained on \\ played on"]: r for r in parse_md_table(matrix, "## Throughput")}
+    qt = {r["trained on \\ played on"]: r for r in parse_md_table(matrix, "## Queue, time-averaged")}
+    cross_rows = []
+    for s in SCENARIOS:
+        p_t, l_t = _num(thr[dep_scn][s]), _num(thr["longest_queue_first"][s])
+        p_q, l_q = _num(qt[dep_scn][s]), _num(qt["longest_queue_first"][s])
+        if s == "rush_hour" and dep_scn == "rush_hour":
+            # The one cell with CIs (retrain_compare/rush_hour.md, same 30 episodes): overlapping -> a tie.
+            assert abs(p_t - ppo_thr["mean"]) < 0.1 and abs(l_t - lqf_thr["mean"]) < 0.1
+            thr_result = "matches (95% CIs overlap)" if matches else ("higher" if p_t > l_t else "lower")
+        else:
+            thr_result = f"{'higher' if p_t > l_t else 'lower'} mean (no CI)"
+        cross_rows.append({"playedOn": s, **rewards[s], "ppoThroughput": p_t, "lqfThroughput": l_t,
+                           "ppoQueueT": p_q, "lqfQueueT": l_q, "throughputResult": thr_result,
+                           "shorterQueueT": p_q < l_q, "source": cite(F_MATRIX)})
+    shorter_q = [r["playedOn"] for r in cross_rows if r["shorterQueueT"]]
+    others = [r for r in cross_rows if r["playedOn"] != dep_scn]
+    higher_t = [r["playedOn"] for r in others if r["throughputResult"].startswith("higher")]
+    own = next(r for r in cross_rows if r["playedOn"] == dep_scn)["throughputResult"]
+
+    # --- SUMO ground truth (each scenario's own aligned model vs LQF) -------------------
+    gt_rows = []
+    for s in SCENARIOS:
+        f = F_GROUND.format(s=s)
+        arms = {r["Arm"]: r for r in parse_md_table(show(f))}
+
+        def arm(name):
+            r = arms[name]
+            return {"halted": _ci(r["Halting (veh)"]), "waitingToEnter": _ci(r["Waiting to enter"]),
+                    "timeLossS": _ci(r["Time loss, all vehicles (s)"]), "arrived": _ci(r["Arrived"]),
+                    "stranded": _ci(r["Stranded"])}
+
+        ppo, lqf = arm("new"), arm("longest_queue_first")
+        clear_lower = lambda a, b: a["hi"] < b["lo"]  # noqa: E731
+        halted = clear_lower(ppo["halted"], lqf["halted"])
+        loss = clear_lower(ppo["timeLossS"], lqf["timeLossS"])
+        # Halted + waiting to enter: defined in RETRAIN_RESULTS.md after the numbers were seen (descriptive).
+        combined = (ppo["halted"]["mean"] + ppo["waitingToEnter"]["mean"]
+                    < lqf["halted"]["mean"] + lqf["waitingToEnter"]["mean"])
+        gt_rows.append({"scenario": s, **rewards[s], "ppo": ppo, "lqf": lqf,
+                        "old": arm("old") if "old" in arms else None,
+                        "fewerHalted": halted, "lessTimeLost": loss, "fewerHaltedPlusWaiting": combined,
+                        "ppoBetter": halted and loss and combined, "source": cite(f)})
+    better = [r["scenario"] for r in gt_rows if r["ppoBetter"]]
+    mixed = [r["scenario"] for r in gt_rows if r["fewerHalted"] and r["lessTimeLost"] and not r["ppoBetter"]]
+    gt_claim = (f"On SUMO ground truth, PPO has fewer halted vehicles and less time lost than longest queue first "
+                f"in {len(better)} of {len(gt_rows)} scenarios ({', '.join(better)}).")
+    if mixed:
+        gt_claim += (f" In {', '.join(mixed)} it also has fewer halted and less time lost, but more vehicles waiting "
+                     f"to enter the network, so halted + waiting is higher than LQF's and it is counted as mixed.")
+
+    sources = [F_MATRIX, F_RETRAIN, F_ALIGNED_RAND, F_DEPLOYED,
+               *[F_COMPARE.format(s=s) for s in SCENARIOS], *[F_GROUND.format(s=s) for s in SCENARIOS]]
     return {
         "label": SIMULATION_LABEL,
-        "note": "Numbers copied from the PPO repo's research results; SUMO was not re-run by the bridge. "
-                "Real SUMO, rush_hour demand, eval seeds 40000-40009, 1000 steps per episode. "
-                "Queue and wait are the benchmark's normalised values (lower is better); throughput is "
-                "vehicles discharged per episode (higher is better).",
-        "ppoRepoCommit": ppo_commit,
-        "rows": [
-            {**row("PPO MLP @3000, aligned reward", comp, "PPO MLP @3000 (aligned reward)"),
-             "reward": "ALIGNED (research/reward_aligned.yaml = configs/reward.yaml)",
-             "checkpoint": "research campaign, 3 training seeds (101/202/303) x 3000 episodes; "
-                           "checkpoints kept outside the repo",
-             "n": 30, "source": rel(aligned_path)},
-            {**row("PPO MLP @3000, old reward", comp, "PPO MLP @3000 (old reward)"),
-             "reward": "OLD (pre-alignment reward, configs/ab/reward_pre_alignment.yaml)",
-             "checkpoint": "research campaign, seeds 101/202/303 x 3000 episodes "
-                           "(research/results/mlp_vs_lstm_3000.md); not the replay's ppo_normal_mlp_best.pth",
-             "n": 30, "source": rel(aligned_path)},
-            {**row("Fixed time (round robin)", base, "fixed_time"),
-             "reward": "n/a (classical controller)", "checkpoint": "n/a", "n": 10, "source": rel(baselines_path)},
+        "note": "Copied from the PPO repo's result files; SUMO was not re-run by the bridge. Real SUMO, eval seeds "
+                "40000-40009, 1000 steps per episode, 3 training seeds x 10 episodes. Queue and wait are the "
+                "benchmark's normalised values (lower is better); throughput is vehicles discharged per episode "
+                "(higher is better). heavy and video_detrac models use the high-demand reward "
+                "(configs/reward_high_demand.yaml, queue_scale 2.5); the others use configs/reward.yaml.",
+        "refinedNote": REFINED_NOTE,
+        "ppoRepoCommit": commit,
+        "deployedScenario": dep_scn,
+        "claims": [
+            {"text": rush_claim, "source": cite(F_COMPARE.format(s="rush_hour"))},
+            {"text": queue_claim, "source": cite(F_ALIGNED_RAND)},
+            {"text": gt_claim, "source": ", ".join(cite(F_GROUND.format(s=s)) for s in SCENARIOS)},
+            {"text": f"Across scenarios, the deployed {dep_scn} model has a shorter time-averaged queue than longest "
+                     f"queue first in {len(shorter_q)} of {len(cross_rows)} scenarios, and a higher mean throughput "
+                     f"in {len(higher_t)} of the {len(others)} other scenarios ({', '.join(higher_t)}); MATRIX.md "
+                     f"gives means only (no confidence intervals). On {dep_scn} itself its throughput: {own}.",
+             "source": cite(F_MATRIX)},
         ],
-        "sources": [rel(aligned_path), rel(baselines_path)],
+        "rushHour": {"title": "rush_hour benchmark (MetricsTracker, per decision)", "rows": baseline_rows,
+                     "throughputMatchesLqf": matches},
+        "retrain": {"title": "Old vs aligned-reward model, mean of 3 seeds", "rows": retrain_rows},
+        "crossScenario": {"title": f"Deployed model ({dep_scn}) vs longest queue first, every scenario",
+                          "model": deployed["scenarios"][dep_scn]["checkpoint"], "rows": cross_rows,
+                          "note": "Means of 30 episodes per cell (3 training seeds x 10 eval seeds); no CIs in the "
+                                  "source. Queue is time-averaged (sampled every simulated second)."},
+        "groundTruth": {"title": "SUMO ground truth (each scenario's own aligned model vs LQF)", "rows": gt_rows,
+                        "ppoBetterIn": better, "mixedIn": mixed,
+                        "rule": "PPO counts as better when its halted vehicles and its time loss are both lower with "
+                                "95% CIs clear of LQF's, and halted + waiting-to-enter is lower (the last measure was "
+                                "defined after the numbers were seen; descriptive)."},
+        "sources": [f"{s} @ {commit[:7]}" for s in sources],
     }
 
 
@@ -325,8 +492,9 @@ def build(cfg: dict, ppo_run: Path, rr_run: Path) -> dict:
     rsegs = round_robin_segments(r_end)
 
     ck = pm["checkpoint"]
-    provisional = ck["reward_label"] != "ALIGNED"
-    generated = datetime.now().astimezone().isoformat(timespec="seconds")
+    provisional = not is_aligned(ck["reward_label"])
+    # The newer run's own timestamp, not the wall clock: reruns stay byte-identical.
+    generated = max(pm["created_at"], rm["created_at"])
     common = {"generatedAt": generated, "clipS": clip_s, "calibration": pm["calibration_status"],
               "openLoop": True}
     ppo_tl = {**common, "mode": "ppo", "run": ppo_run.name, "provisional": provisional,
@@ -347,15 +515,31 @@ def build(cfg: dict, ppo_run: Path, rr_run: Path) -> dict:
         "roundRobin": {**controller_metrics(rrow, rm, rsegs, "round_robin"), "run": rr_run.name},
     }
     sim = simulation_metrics(cfg, pm["ppo_repo"]["commit"])
+    model_file = ck.get("file") or Path(ck["path"]).name
+    dep = pm.get("deployed_model")
+    repro = pm.get("reproducibility", {})
     run_info = {
         "generatedAt": generated,
-        "modelFile": Path(ck["path"]).name,
-        "modelPath": ck["path"],
+        "modelFile": model_file,
+        "modelDisplay": model_display(model_file, ck["reward_label"], dep),
         "modelSha256": ck["sha256"],
         "rewardLabel": ck["reward_label"],
+        "rewardFile": ck.get("reward_file"),
         "provisional": provisional,
         "provisionalLabel": PROVISIONAL_LABEL if provisional else None,
+        "deployment": ({"manifest": dep["manifest"], "manifestSha256": dep["manifest_sha256"],
+                        "manifestUpdated": dep["manifest_updated"], "scenario": dep["scenario"],
+                        "scenarioSource": dep["scenario_source"], "defaultScenario": dep["default_scenario"],
+                        "checkpointFromManifest": dep["checkpoint_from_manifest"]} if dep else None),
         "ppoCommit": pm["ppo_repo"]["commit"],
+        "bridgeCommit": repro.get("bridge_git", {}).get("commit"),
+        "bridgeDirtyAtRun": repro.get("bridge_git", {}).get("bridge_dirty"),
+        "converterSha256": file_sha256(Path(__file__)),
+        "configSha256": repro.get("config_sha256"),
+        "seeds": {"seed": repro.get("seed"), "seeded": repro.get("seeded"), "torchThreads": repro.get("torch_threads"),
+                  "policyAction": repro.get("policy_action")},
+        "overrides": [{"field": o["field"], "stored": o["stored"], "used": o["used"]}
+                      for o in pm.get("overrides", []) if o["stored"] != o["used"]],
         "calibration": pm["calibration_status"],
         "signalTimingLabel": ASSUMED_LABEL,
         "decisionIntervalS": pm["cadence"]["decision_interval_s"],
@@ -364,10 +548,32 @@ def build(cfg: dict, ppo_run: Path, rr_run: Path) -> dict:
         "governor": pm["controller"]["governor"],
         "legalMask": pm["controller"]["legal_mask"],
         "untrainedInputs": pm["controller"]["untrained_inputs"],
+        "packageVersions": {"python": pm.get("python"), **pm.get("versions", {})},
         "deviceStatus": "placeholder (no device connected)",
     }
-    return {"ppo_timeline.json": ppo_tl, "round_robin_timeline.json": rr_tl,
-            "observed_metrics.json": observed, "simulation_metrics.json": sim, "run_info.json": run_info}
+    files = {"ppo_timeline.json": ppo_tl, "round_robin_timeline.json": rr_tl,
+             "observed_metrics.json": observed, "simulation_metrics.json": sim, "run_info.json": run_info}
+    assert_no_local_paths(files)
+    return files
+
+
+def model_display(model_file: str, label: str, dep: dict | None) -> str:
+    """'ppo_rush_hour_mlp_aligned_rand_101_final (aligned reward, deployment manifest)'."""
+    reward = ("aligned reward, high-demand" if label == ALIGNED_HIGH_DEMAND
+              else "aligned reward" if is_aligned(label) else "old reward")
+    source = "deployment manifest" if dep and dep.get("checkpoint_from_manifest") else "hand-picked checkpoint"
+    return f"{Path(model_file).stem} ({reward}, {source})"
+
+
+_LOCAL_PATH = re.compile(r"[A-Za-z]:[\\/]|/Users/|/home/")
+
+
+def assert_no_local_paths(files: dict) -> None:
+    """The published JSON must not leak this machine's paths."""
+    for name, data in files.items():
+        hit = _LOCAL_PATH.search(json.dumps(data, ensure_ascii=False))
+        if hit:
+            raise SystemExit(f"{name} contains a local path near {hit.group(0)!r}")
 
 
 def main(argv=None) -> int:

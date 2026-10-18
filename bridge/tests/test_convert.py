@@ -92,7 +92,8 @@ def write_run(tmp: Path, name: str, rows, manifest):
 
 def manifest(mode, until, label="OLD"):
     return {
-        "mode": mode, "clip": {"processed_until_s": until, "reached_eof": False},
+        "mode": mode, "created_at": "2026-01-01T00:00:00+05:30",
+        "clip": {"processed_until_s": until, "reached_eof": False},
         "checkpoint": {"path": "C:/x/ppo_normal_mlp_best.pth", "sha256": "ab" * 32, "reward_label": label},
         "ppo_repo": {"commit": "deadbeef"}, "calibration_status": "uncalibrated",
         "cadence": {"decision_interval_s": 30.0},
@@ -197,6 +198,11 @@ def test_reward_label():
     info = reward_label.classify(old)
     assert info["label"] == "OLD" and "emergency_weight" in info["mismatches"]
     assert reward_label.classify(None)["label"] == "OLD"
+    high = reward_label.classify(dict(reward_label.ALIGNED_REWARD, queue_scale=2.5))
+    assert high["label"] == "ALIGNED (high-demand)" and high["reward_file"] == "configs/reward_high_demand.yaml"
+    assert reward_label.is_aligned(high["label"]) and not reward_label.is_aligned("OLD")
+    # Any other queue_scale is neither variant.
+    assert reward_label.classify(dict(reward_label.ALIGNED_REWARD, queue_scale=3.0))["label"] == "OLD"
 
 
 def test_build_end_to_end(tmp_path, monkeypatch):
@@ -227,9 +233,59 @@ def test_build_end_to_end(tmp_path, monkeypatch):
     rr = files["round_robin_timeline.json"]
     assert rr["signalTiming"].startswith("Assumed signal timing")
     assert [d["arms"][0] for d in rr["timeline"]] == ["west", "east", "south", "west"]
-    # aligned checkpoint -> not provisional
-    p2 = write_run(tmp_path, "ppo_20260102_000000", rows, manifest("ppo", 120 - DT, label="ALIGNED"))
-    assert convert.build(cfg, p2, r)["run_info.json"]["provisional"] is False
+    assert info["modelFile"] == "ppo_normal_mlp_best.pth" and "modelPath" not in info
+    assert info["generatedAt"] == "2026-01-01T00:00:00+05:30"
+    # aligned checkpoints (both variants) -> not provisional
+    for i, label in enumerate(("ALIGNED", "ALIGNED (high-demand)")):
+        p2 = write_run(tmp_path, f"ppo_2026010{i + 2}_000000", rows, manifest("ppo", 120 - DT, label=label))
+        assert convert.build(cfg, p2, r)["run_info.json"]["provisional"] is False
+    # Same inputs -> identical output (no wall clock anywhere).
+    assert json.dumps(convert.build(cfg, p, r)) == json.dumps(convert.build(cfg, p, r))
+
+
+def test_model_display():
+    dep = {"checkpoint_from_manifest": True}
+    assert (convert.model_display("ppo_rush_hour_mlp_aligned_rand_101_final.pth", "ALIGNED", dep)
+            == "ppo_rush_hour_mlp_aligned_rand_101_final (aligned reward, deployment manifest)")
+    assert convert.model_display("x.pth", "ALIGNED (high-demand)", dep) == "x (aligned reward, high-demand, deployment manifest)"
+    assert convert.model_display("x.pth", "OLD", None) == "x (old reward, hand-picked checkpoint)"
+
+
+def test_no_local_paths_guard():
+    convert.assert_no_local_paths({"a.json": {"modelFile": "x.pth", "src": "smart_traffic_ppo/x.md"}})
+    for bad in ("C:\\Users\\Juju\\x.pth", "C:/x/y", "/home/u/x"):
+        with pytest.raises(SystemExit):
+            convert.assert_no_local_paths({"a.json": {"p": bad}})
+
+
+def test_ci_helpers():
+    assert convert._ci("474.7 (465.5, 484.5)") == {"mean": 474.7, "lo": 465.5, "hi": 484.5}
+    assert convert._ci("0.08 (0.08, 0.08)")["hi"] == 0.08
+    assert convert._old_new("474.7 → 533.5") == (474.7, 533.5)
+    assert convert._old_new("— → 591.1") == (None, 591.1)
+    assert convert._old_new("1.648 → 1.668 (n.s.)") == (1.648, 1.668)
+    assert convert._overlap({"lo": 528.2, "hi": 538.6}, {"lo": 526.9, "hi": 534.2})
+    assert not convert._overlap({"lo": 1, "hi": 2}, {"lo": 3, "hi": 4})
+
+
+def test_simulation_wording_against_ppo_repo():
+    """Real PPO files at the pinned commit: rush_hour throughput is a tie, never 'beats'/'highest'."""
+    cfg = bc.load_config()
+    try:
+        sim = convert.simulation_metrics(cfg, None)
+    except Exception as exc:  # PPO repo or pinned commit not available on this machine
+        pytest.skip(f"PPO repo not readable: {exc}")
+    text = json.dumps(sim).lower()
+    assert "beats" not in text and "highest" not in text
+    assert sim["rushHour"]["throughputMatchesLqf"] is True
+    assert "matches" in sim["claims"][0]["text"]
+    assert len(sim["groundTruth"]["ppoBetterIn"]) == 4
+    high = {r["scenario"] for r in sim["retrain"]["rows"] if r["highDemand"]}
+    assert high == {"heavy", "video_detrac"}
+    assert all(cfg["ppo_commit"][:7] in r["source"] for sec in ("retrain", "crossScenario", "groundTruth")
+               for r in sim[sec]["rows"])
+    assert all(cfg["ppo_commit"][:7] in r["source"] for r in sim["rushHour"]["rows"])
+    assert sim["refinedNote"]
 
 
 def test_latest_run_requires_full_clip(tmp_path):
