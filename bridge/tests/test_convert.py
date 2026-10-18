@@ -295,3 +295,37 @@ def test_latest_run_requires_full_clip(tmp_path):
     assert convert.latest_run(tmp_path, "ppo", 600, allow_partial=True).name == "ppo_20260101_000000"
     write_run(tmp_path, "ppo_20260101_010000", [], manifest("ppo", 599.9))
     assert convert.latest_run(tmp_path, "ppo", 600, allow_partial=False).name == "ppo_20260101_010000"
+
+
+# ----------------------------------------------------------------------------- LQF rule
+import lqf  # noqa: E402
+
+PHASES = ("NS-through", "NS-protected", "EW-through", "EW-protected")
+PHASE_ARMS = {"NS-through": ["South"], "NS-protected": ["South"], "EW-through": ["East", "West"],
+              "EW-protected": ["West"]}
+LEGAL = {p: True for p in PHASES}
+
+
+def _lqf(q, current):
+    return lqf.choose(dict(zip(bc.ARMS, q)), current, PHASE_ARMS, LEGAL, PHASES, bc.ARMS)
+
+
+def test_lqf_longest_arm_wins_and_maps_to_phase():
+    assert _lqf((0.2, 0.5, 0.1), "EW-protected")["phase"] == "EW-through"   # East only via EW-through
+    assert _lqf((0.1, 0.0, 0.4), "EW-through")["phase"] == "NS-through"     # South -> lower index
+    assert _lqf((0.4, 0.0, 0.1), "NS-through")["phase"] == "EW-through"     # West + East served together
+
+
+def test_lqf_extends_when_longest_arm_already_green():
+    r = _lqf((0.1, 0.3, 0.0), "EW-through")
+    assert r["extend"] and r["phase"] == "EW-through" and r["winner"] == "East"
+    r = _lqf((0.3, 0.0, 0.1), "EW-protected")                                # West green alone stays
+    assert r["extend"] and r["phase"] == "EW-protected"
+
+
+def test_lqf_tie_breaks_are_deterministic():
+    assert _lqf((0.0, 0.0, 0.0), "NS-through")["extend"]                     # all empty: keep green
+    assert _lqf((0.3, 0.1, 0.3), "NS-through")["winner"] == "South"          # tied arm on green kept
+    r = _lqf((0.3, 0.1, 0.3), None)
+    assert r["winner"] == "West" and r["tie_rule"].startswith("tie: fixed order")
+    assert _lqf((0.30001, 0.1, 0.3), None)["tied"] == ["West", "South"]      # rounded to 4 dp

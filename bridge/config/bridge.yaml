@@ -35,6 +35,8 @@ video:
 # Decision cadence in clip seconds (fixed; the model's duration output is logged only).
 # Deliberately overrides the manifest's runner_contract decision_cadence (phase-end).
 decision_interval_s: 30
+# Longest Queue First (--mode lqf): how often the longest queue is re-checked, clip seconds.
+lqf_interval_s: 30
 yellow_s: 3
 all_red_s: 2
 # Perception sampling: one observation every N frames of the 30 fps clip (5 -> 6 Hz).

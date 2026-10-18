@@ -41,6 +41,7 @@ from bridge_common import (ARMS, ASSUMED_LABEL, BRIDGE_DIR, CONFIG_PATH, assert_
                            assert_ppo_commit, assumed_last_green_end, bridge_git, csv_aspects,
                            file_sha256, load_config, read_assumed_csv, ui_path)
 import deployed_model  # noqa: E402
+import lqf  # noqa: E402
 import ppo_env  # noqa: E402
 
 # Packages whose exact versions go into manifest.json (and from there into run_info.json).
@@ -57,7 +58,7 @@ HOLD_GREEN_S = 1.0e5
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mode", choices=("ppo", "round_robin"), required=True)
+    ap.add_argument("--mode", choices=("ppo", "lqf", "round_robin"), required=True)
     ap.add_argument("--scenario", default=None,
                     help="deployment-manifest entry to use (default: its default_scenario)")
     ap.add_argument("--checkpoint", default=None,
@@ -169,6 +170,7 @@ def main(argv=None) -> int:
 
     from src.deployment.signal_program import SignalProgram
     from src.deployment.video_replay import PerceptionObservationAdapter
+    from src.baselines.demand import phase_demand_scores
     from src.state.phase_topology import legal_phase_mask, phase_component_mask, phase_movements
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -196,7 +198,9 @@ def main(argv=None) -> int:
     arm_phase = {"West": PHASE_NAMES.index("EW-protected"), "East": PHASE_NAMES.index("EW-through"),
                  "South": PHASE_NAMES.index("NS-through")}
 
-    interval = float(cfg["decision_interval_s"])
+    # PPO decides every decision_interval_s; LQF re-checks every lqf_interval_s.
+    interval = float(cfg["lqf_interval_s"] if args.mode == "lqf" else cfg["decision_interval_s"])
+    signal_driven = args.mode in ("ppo", "lqf")   # the bridge runs SignalProgram itself
     assumed_rows = read_assumed_csv(ui_path(cfg["assumed_signals_csv"]))
 
     # ---- controller -----------------------------------------------------------------
@@ -251,7 +255,7 @@ def main(argv=None) -> int:
     # Initial state from the assumed timing: at t=0 West has just turned green.
     initial = csv_aspects(assumed_rows, 0.0)
     initial_green = [a for a in ARMS if initial[a] == "green"]
-    if args.mode == "ppo":
+    if signal_driven:
         signal.request(arm_phase[initial_green[0]], HOLD_GREEN_S, service_mask)
         signal.advance(signal.all_red_duration)  # pre-roll: the all-red before t=0
         assert signal.mode == SignalProgram.GREEN
@@ -297,11 +301,11 @@ def main(argv=None) -> int:
             clock = float(np.mean([p.timestamp_s for p in packets.values()]))
             if args.max_seconds is not None and clock >= args.max_seconds - 1e-9:
                 break
-            if args.mode == "ppo" and prev_clock is not None:
+            if signal_driven and prev_clock is not None:
                 signal.advance(clock - prev_clock)
             prev_clock = clock
 
-            if args.mode == "ppo":
+            if signal_driven:
                 aspects = ppo_aspects()
                 phase_index = signal.active_phase_index if signal.mode == SignalProgram.GREEN else None
             else:
@@ -379,6 +383,38 @@ def main(argv=None) -> int:
                         "duration_used_for_timing": False,
                         "error": error,
                     }
+                elif args.mode == "lqf":
+                    current = PHASE_NAMES[signal.active_phase_index] if signal.mode == SignalProgram.GREEN else None
+                    by_name = {a.approach_name: a for a in state.approaches}
+                    arm_queues = {a: float(by_name[a].queue_length) for a in ARMS}
+                    pick = lqf.choose(arm_queues, current, phase_arms,
+                                      {n: bool(m) for n, m in zip(PHASE_NAMES, masks)}, PHASE_NAMES, ARMS)
+                    phase = PHASE_NAMES.index(pick["phase"])
+                    error = None
+                    try:
+                        signal.request(phase, HOLD_GREEN_S, service_mask)
+                        signal.advance(0.0)
+                    except Exception as exc:  # never repair silently; log and hold
+                        error = f"{type(exc).__name__}: {exc}"
+                        failures.append({"t_s": clock, "error": error})
+                    # Diagnostic only: what the PPO repo's movement-group LQF would pick here.
+                    repo_scores = [round(float(x), 4) for x in phase_demand_scores(state)]
+                    repo_phase = max(range(len(repo_scores)), key=lambda i: (repo_scores[i], -i))
+                    decision = {
+                        "controller": "lqf",
+                        "current_phase": current,
+                        "phase": pick["phase"],
+                        "phase_green_arms": phase_arms[pick["phase"]],
+                        "switch": pick["phase"] != current,
+                        "winner_arm": pick["winner"],
+                        "queues_normalised": pick["queues"],
+                        "queues_approx_vehicles": {a: round(v * 20.0, 1) for a, v in pick["queues"].items()},
+                        "tied_arms": pick["tied"],
+                        "tie_rule": pick["tie_rule"],
+                        "repo_lqf_phase": PHASE_NAMES[repo_phase],
+                        "repo_lqf_scores": dict(zip(PHASE_NAMES, repo_scores)),
+                        "error": error,
+                    }
                 else:
                     greens = [a for a in ARMS if aspects[a] == "green"]
                     decision = {"controller": "assumed_round_robin", "label": ASSUMED_LABEL,
@@ -405,7 +441,7 @@ def main(argv=None) -> int:
                 # lane; the approach sums its inbound lanes. Invert that for a rough count.
                 queued[a] = round(queue_norm[a] * 20.0, 1)
 
-            now_aspects = ppo_aspects() if args.mode == "ppo" else aspects
+            now_aspects = ppo_aspects() if signal_driven else aspects
             latency_ms = (time.perf_counter() - t0) * 1000.0
             latencies.append(latency_ms)
             row = {
@@ -417,7 +453,7 @@ def main(argv=None) -> int:
                 "green_arms": [a for a in ARMS if now_aspects[a] == "green"],
                 # What the observation fed to the model saw (before this step's decision).
                 "aspects_observed": {a: aspects[a] for a in ARMS},
-                "signal_mode": signal.mode if args.mode == "ppo" else None,
+                "signal_mode": signal.mode if signal_driven else None,
                 "vehicles": {"detections": detections, "tracked_records": vehicles,
                              "unique_tracks_so_far": {a: len(unique_tracks[a]) for a in ARMS},
                              "note": "detections = accepted YOLO boxes >= 0.25 conf in the frame; "
@@ -499,6 +535,12 @@ def main(argv=None) -> int:
                         "untrained_inputs_neutralised": int(untrained.sum()) if untrained is not None else 0,
                         "duration_output": "logged only, not used for timing"}
                        if args.mode == "ppo" else
+                       {"type": "longest_queue_first", "governor": "not used", "ppo": "not used",
+                        "rule": "bridge/lqf.py (arm with the longest StateExtractor queue gets green; "
+                                "ties: current green, then West, East, South)",
+                        "queue_input": "ApproachState.queue_length (normalised, uncalibrated)",
+                        "interval_s": interval}
+                       if args.mode == "lqf" else
                        {"type": "assumed_round_robin", "source": cfg["assumed_signals_csv"],
                         "label": ASSUMED_LABEL}),
         "cadence": {"decision_interval_s": interval, "yellow_s": cfg["yellow_s"], "all_red_s": cfg["all_red_s"],
