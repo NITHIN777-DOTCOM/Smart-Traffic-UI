@@ -9,13 +9,14 @@
 }
 
 .why-panel {
-  width: 300px;
+  width: 380px;
   max-height: calc(100vh - 48px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 14px 16px 12px;
+  font-size: 15px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--card) 86%, transparent);
@@ -27,12 +28,99 @@
 .why-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
+/* Press and hold the header (or the pill) to move the panel. */
+.why-head.draggable,
+.why-pill {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.why-head.draggable:active,
+.why-pill:active {
+  cursor: grabbing;
+}
+
 .why-head h2 {
-  font-size: 16px;
+  flex: 1;
+}
+
+.why-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 28px;
+  margin-left: -6px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  cursor: grab;
+}
+
+.why-handle svg {
+  fill: var(--muted);
+}
+
+.why-handle:hover svg,
+.why-handle:focus-visible svg {
+  fill: var(--accent-light);
+}
+
+.why-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.why-menu-wrap {
+  position: relative;
+}
+
+.why-more {
+  padding: 4px 9px;
+  line-height: 1;
+}
+
+.why-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 2;
+  min-width: 150px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--header);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.why-menu button {
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+}
+
+.why-menu button:hover:not(:disabled) {
+  background: var(--card);
+}
+
+.why-menu button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.why-head h2 {
+  font-size: 17px;
   font-weight: 600;
   color: var(--accent-light);
 }
@@ -60,17 +148,17 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-height: 404px;
+  min-height: 418px;
 }
 
 .why-slide h3 {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 600;
   margin: 0;
 }
 
 .why-unit {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -87,7 +175,7 @@
 
 .why-label {
   fill: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .why-label.strong {
@@ -96,12 +184,12 @@
 
 .why-value {
   fill: var(--text);
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
 .why-value.small {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .why-whisker line {
@@ -113,7 +201,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -152,12 +240,12 @@
 
 .why-foot {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
 .why-sources {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -265,21 +353,13 @@ html.why-open .page {
   padding-bottom: calc(var(--why-h, 420px) + 40px);
 }
 
-/* Wide screens: keep a right-hand gutter for the open panel, so it never covers a card or a
-   number (panel 300 px + 24 px from the edge + 16 px gap, less the page's own side margin). */
+/* Wide screens: while the open panel is at its default place, keep a right-hand gutter for it
+   so it covers no card or number (panel 380 px + 24 px from the edge + 16 px gap, less the page's
+   own side margin). Once moved, the panel goes wherever it was put. */
 @media (min-width: 1200px) {
-  html.why-open:not(.why-live) .page {
-    padding-right: max(32px, calc(340px - (100vw - 1360px) / 2));
+  html.why-open:not(.why-moved) .page {
+    padding-right: max(32px, calc(420px - (100vw - 1360px) / 2));
   }
-}
-
-/* Live Junction: the pill sits in the page's top margin, right-aligned with the content, and
-   scrolls away with the page, so it never covers a feed, a signal head or the junction. */
-html.why-live .why-pill {
-  position: absolute;
-  top: var(--why-pill-top, 84px);
-  bottom: auto;
-  right: max(24px, calc((100vw - 1360px) / 2 + 32px));
 }
 
 /* Phones: a bottom sheet. */

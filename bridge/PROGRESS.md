@@ -431,3 +431,23 @@ origin (`git push` said up to date).
   recorded data or the global mode, and reset on reload. Replay sources gained
   `getTimelines()` so the page can follow any mode's timeline.
 - Phone width: the diagram switches to a top-to-bottom layout instead of scrolling sideways.
+
+### Part 4: "Why PPO?" panel draggable and bigger (added mid-round)
+
+- Panel (header or grip handle) and pill drag with pointer events (mouse, pen, touch;
+  `touch-action: none` on the drag surfaces), grab cursor, 6-dot handle. A press becomes a drag
+  after 4 px; the click that follows a drag is swallowed, so a short tap on the pill still opens it.
+- Position = distances from the right and bottom edges (the pill and the panel share the corner),
+  clamped to the viewport with an 8 px edge, re-clamped after open/collapse and on resize, stored
+  in `stc.whyPpo.pos` (try/catch). One position for every page.
+- Reset: "⋯" menu → "Reset position", or double-click the handle. Pointer capture retargets the
+  double-click to the header, so the header remembers whether the press began on the handle
+  (capturing only after the drag starts lost fast drags in testing).
+- Keyboard: arrows on the focused handle (or pill) move 16 px, Shift 64 px, without changing
+  slides; the move help is linked with aria-describedby.
+- 380 px wide, body 15 px, chart text 13 px, chart rows 25 % taller (30 → 38 px); the slides'
+  min-height is the tallest slide (418 px), so all four are 531 px tall.
+- Default places: the pill is bottom-right on every page (the Live Junction "top margin" pill from
+  round 3 is gone; it was the one overlapping the header area at narrow widths); the open
+  panel stays bottom-right with the right-hand gutter (now 420 px), dropped once it is moved.
+  Live Junction still starts collapsed. Phones keep the bottom sheet, not draggable there.

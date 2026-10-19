@@ -129,10 +129,13 @@ Every option's one-line description comes from the data: the PPO and LQF interva
 ### "Why PPO?" panel
 
 A floating explainer (`src/components/WhyPpoPanel.tsx`), rendered once outside the routes so it
-stays put while pages change: bottom-right on desktop (300 px wide; from 1200 px up the pages
-keep a right-hand gutter for it, so it covers no card or number), a bottom sheet on phones. On Live
-Junction it starts collapsed, and its pill sits in the page's top margin and scrolls away, so it
-never covers a camera feed, a signal head or the junction. Four slides
+stays put while pages change: bottom-right on desktop (380 px wide; from 1200 px up the pages
+keep a right-hand gutter for it while it sits there), a bottom sheet on phones. On Live Junction it
+starts collapsed to its pill. The panel (by its header or the grip handle) and the pill can be
+dragged anywhere in the viewport with mouse, pen or touch; a short tap on the pill still opens it.
+With the handle focused, the arrow keys move it by 16 px (Shift: 64 px). The position is clamped to
+the viewport (also on resize), remembered across pages and reloads (`stc.whyPpo.pos`), and reset
+from the panel's "⋯" menu or by double-clicking the handle. Phones keep the fixed bottom sheet. Four slides
 (throughput, stranded vehicles, switching, bottom line) with prev/next, dots and arrow keys; it is
 open while PPO is selected and collapses to a "Why PPO?" pill in LQF and round-robin modes (the
 open/closed choice is remembered). Every number and sentence comes from
