@@ -459,3 +459,29 @@ origin (`git push` said up to date).
     takes the panel header's place), and clamping is display-only: opening a pill parked near
     the bottom nudges the taller panel up to fit, and collapsing returns the pill to its own spot.
     Storage key changed to `stc.whyPpo.spot` (`{left, top}`); an old `stc.whyPpo.pos` is ignored.
+
+### Finishing round 4
+
+- `npm run build`, `npm run lint` clean; `npm test` 12/12 (hardware simulation); bridge tests 20
+  passed; convert run twice → all six files byte-identical and identical to the committed data;
+  PPO repo `git status --porcelain` empty; no banned words in the UI, data, README or
+  docs/HARDWARE_API.md.
+- Headless Chrome over CDP: **193/193** — every page (incl. Hardware, J0 and J3 empty states) at
+  1440×900 and 390×844 (renders, no console errors, no sideways scroll, no banned words); J3 beacon,
+  link label, card and empty state, every map label inside the stage at both widths; charts: no
+  trend lines, patterned bars, 20/60 bins at 3:20, "Up to now" labels equal to the series mean
+  from 0:00 (checked against ppo_timeline.json), growth while playing, recalculation after seeking
+  forward and back, tooltip, fits at 390 px; Hardware page at both widths: badge, LEDs, exact
+  frames and `OK` acks, North held red, yellow and all-red shown, ack loss → fail-safe + red chip
+  + watchdog after 15 s + reopen attempts, restore, camera loss counted 1/3 → all-red at 3/3 →
+  recovery, policy error for one tick, mode switch after the clearance (logged "proposed"), no
+  effect on the Control page's mode, Control tiles link there, reload starts afresh; "Why PPO?":
+  not on the Network page, pill bottom-right and clear of the header on every page at both widths,
+  380 px with equal slide heights, mouse / touch / keyboard drag, clamping, persistence across
+  pages and reloads, reset from the menu and by double-click, collapse keeps the spot, tap vs
+  drag on the pill, resize clamping, phone bottom sheet; plus last round's checks (modes, seeking,
+  reduced motion, backdrop, panel collapse rules).
+- Contrast over the backdrop on the new Hardware page: minimum 6.65:1 (390 px), 7.52:1 (1440 px).
+- Note: last round's rule "the Live Junction pill sits in the top margin" was replaced by this
+  round's request (pill bottom-right by default on every page), so on Live Junction the collapsed
+  pill can now sit over the lower part of the page while scrolling, like on the other pages.
