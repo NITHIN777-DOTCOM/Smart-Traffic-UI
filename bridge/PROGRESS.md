@@ -373,3 +373,20 @@ origin (`git push` said up to date).
   1440×900 data-driven: 59.9 (t=500) and 52.2 (t=170, videos decoding after a seek; the same
   scenario read 59.9 earlier); 390×844: 59.7. With the three videos at 2400 px: ~30, limited by
   headless software video decoding (unchanged with the traffic layer hidden).
+
+## 2026-10-19: UI v2 round 4 (branch feat/ui-v2, worked unattended)
+
+### Part 1: per-arm charts as bars only
+
+- Trend lines removed from "Vehicles in view per arm" and "Queue estimate per arm"; grouped bars
+  per arm per bin, growing with playback as before (bin selector and "Show whole clip" unchanged).
+- Arms keep their colours, and the bars now carry the secondary encoding the dashed lines used
+  to: West solid, East diagonal hatch, South dots (SVG patterns; legend swatches use the same).
+  The patterns live in a hidden SVG next to the chart: Recharts drops custom children inside a
+  chart, so a `<defs>` component there rendered nothing (bars came out as empty outlines).
+- "Up to now": a narrow panel at the right of each chart on the same y axis, one labelled bar
+  per arm = mean of the 5 s series from 0:00 to the current clip time (`meanUpTo`, recomputed
+  only when a new series point is reached; seeking recalculates it). As one more category among
+  60 bins it would have been ~10 px wide and unlabelable, hence its own panel. Its tooltip gives
+  the range and sample count. "Show whole clip" only reveals bins; "Up to now" still means up to
+  the playhead.

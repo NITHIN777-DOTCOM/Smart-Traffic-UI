@@ -289,6 +289,30 @@
   height: 300px;
 }
 
+/* Bins on the left, the "Up to now" group in its own narrow panel on the right (same y axis). */
+.bins-body {
+  display: flex;
+  gap: 6px;
+}
+
+.bins-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.bins-now {
+  flex: none;
+  width: 136px;
+  border-left: 1px dashed var(--border);
+}
+
+.bins-now-value {
+  fill: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .chart-empty {
   position: absolute;
   inset: 0;

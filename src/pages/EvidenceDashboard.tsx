@@ -6,7 +6,7 @@ import { ChartCard } from '../components/charts'
 import { AXIS, LEGEND, TOOLTIP } from '../components/chartStyle'
 import { ClockControls, ClockScrub } from '../components/ClockControls'
 import { UI_CONFIG, type ChartBinS } from '../config/ui'
-import { binSeries, completedBins, niceAxis, revealBins } from '../data/bins'
+import { binSeries, completedBins, meanUpTo, niceAxis, pointsUpTo, revealBins } from '../data/bins'
 import { useClock, useEvidence, useMode, useNode } from '../data/hooks'
 import { ARM_LABEL, MODE_LABEL, MODE_SHORT, SIGNAL_LABEL } from '../data/labels'
 import { cycleText } from '../data/modeText'
@@ -193,6 +193,11 @@ function LiveCharts({ ev, mode }: { ev: Evidence; mode: Mode }) {
   // New arrays only when a bin completes, so the memoised charts skip the clock ticks between.
   const shownVehicles = useMemo(() => revealBins(vehicles, visible), [vehicles, visible])
   const shownQueue = useMemo(() => revealBins(queue, visible), [queue, visible])
+  // "Up to now": mean from 0:00 to the current clip time, recomputed only when a new 5 s series
+  // point is reached (or after a seek), not on every clock tick.
+  const reached = pointsUpTo(series, snap.t)
+  const vehiclesNow = useMemo(() => meanUpTo(series, 'vehicles', reached), [series, reached])
+  const queueNow = useMemo(() => meanUpTo(series, 'queueNormalised', reached), [series, reached])
   const vehiclesAxis = useMemo(() => niceAxis(vehicles), [vehicles])
   const queueAxis = useMemo(() => niceAxis(queue), [queue])
 
@@ -222,6 +227,7 @@ function LiveCharts({ ev, mode }: { ev: Evidence; mode: Mode }) {
           yLabel="vehicles in view"
           bins={shownVehicles}
           visible={visible}
+          upToNow={vehiclesNow}
           axis={vehiclesAxis}
           binS={binS}
           format={(v) => v.toFixed(1)}
@@ -232,6 +238,7 @@ function LiveCharts({ ev, mode }: { ev: Evidence; mode: Mode }) {
           yLabel="normalised queue"
           bins={shownQueue}
           visible={visible}
+          upToNow={queueNow}
           axis={queueAxis}
           binS={binS}
           format={(v) => v.toFixed(2)}

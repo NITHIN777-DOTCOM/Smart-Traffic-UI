@@ -55,3 +55,27 @@ export function niceAxis(bins: Bin[]): { max: number; ticks: number[] } {
   const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => Math.round(i * step * 1e6) / 1e6)
   return { max, ticks }
 }
+
+export interface UpToNow {
+  /** Mean per arm over the series points from 0:00 to `until`; null before the first point. */
+  west: number | null
+  east: number | null
+  south: number | null
+  n: number
+  until: number
+}
+
+/** How many series points have `t <= time` (the series is sorted by t). */
+export function pointsUpTo(series: SeriesPoint[], time: number): number {
+  let n = 0
+  while (n < series.length && series[n].t <= time + 1e-6) n++
+  return n
+}
+
+/** Mean per arm over the first `count` series points: the "Up to now" group. */
+export function meanUpTo(series: SeriesPoint[], field: BinField, count: number): UpToNow {
+  const pts = series.slice(0, count)
+  const mean = (a: Arm) =>
+    pts.length ? Math.round((pts.reduce((s, p) => s + p[field][a], 0) / pts.length) * 1000) / 1000 : null
+  return { west: mean('west'), east: mean('east'), south: mean('south'), n: pts.length, until: pts.length ? pts[pts.length - 1].t : 0 }
+}
