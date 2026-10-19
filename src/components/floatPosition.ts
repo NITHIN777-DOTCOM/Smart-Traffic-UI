@@ -1,31 +1,34 @@
 /**
- * Where the floating "Why PPO?" panel (or its pill) sits: distances from the viewport's right and
- * bottom edges, so the pill and the open panel share the same corner. Remembered in localStorage
- * (best effort) and always clamped inside the viewport.
+ * Where the floating "Why PPO?" panel (or its pill) sits: its top-left corner in the viewport.
+ * The pill and the open panel share it, so collapsing leaves the pill where the panel's header was
+ * and opening puts the panel where the pill was. Remembered in localStorage (best effort).
+ *
+ * The stored spot is what the user chose; clamping into the viewport is applied when it is drawn
+ * (the open panel is taller than the pill), so a nudge to fit never moves the remembered spot.
  */
-export interface Corner {
-  right: number
-  bottom: number
+export interface Spot {
+  left: number
+  top: number
 }
 
-const POS_KEY = 'stc.whyPpo.pos'
+const POS_KEY = 'stc.whyPpo.spot'
 /** Keep at least this much of a gap to the viewport edge. */
 const EDGE = 8
 
-export function loadCorner(): Corner | null {
+export function loadSpot(): Spot | null {
   try {
     const raw = localStorage.getItem(POS_KEY)
     if (!raw) return null
-    const p = JSON.parse(raw) as Partial<Corner>
-    return Number.isFinite(p.right) && Number.isFinite(p.bottom) ? { right: p.right!, bottom: p.bottom! } : null
+    const p = JSON.parse(raw) as Partial<Spot>
+    return Number.isFinite(p.left) && Number.isFinite(p.top) ? { left: p.left!, top: p.top! } : null
   } catch {
     return null // storage blocked or garbage: use the default position
   }
 }
 
-export function saveCorner(p: Corner | null): void {
+export function saveSpot(p: Spot | null): void {
   try {
-    if (p) localStorage.setItem(POS_KEY, JSON.stringify({ right: Math.round(p.right), bottom: Math.round(p.bottom) }))
+    if (p) localStorage.setItem(POS_KEY, JSON.stringify({ left: Math.round(p.left), top: Math.round(p.top) }))
     else localStorage.removeItem(POS_KEY)
   } catch {
     // not remembered; still applies for this page load
@@ -38,20 +41,18 @@ export function viewport(): { w: number; h: number } {
 }
 
 /** Keep an element of size w × h fully inside the viewport. */
-export function clampCorner(p: Corner, w: number, h: number, vp = viewport()): Corner {
-  const maxRight = Math.max(EDGE, vp.w - w - EDGE)
-  const maxBottom = Math.max(EDGE, vp.h - h - EDGE)
+export function clampSpot(p: Spot, w: number, h: number, vp = viewport()): Spot {
   return {
-    right: Math.min(Math.max(EDGE, p.right), maxRight),
-    bottom: Math.min(Math.max(EDGE, p.bottom), maxBottom),
+    left: Math.min(Math.max(EDGE, p.left), Math.max(EDGE, vp.w - w - EDGE)),
+    top: Math.min(Math.max(EDGE, p.top), Math.max(EDGE, vp.h - h - EDGE)),
   }
 }
 
-/** The corner an element currently occupies (its default CSS position, before any drag). */
-export function cornerOf(el: HTMLElement, vp = viewport()): Corner {
+/** The spot an element currently occupies (e.g. its default CSS position, before any drag). */
+export function spotOf(el: HTMLElement): Spot {
   const r = el.getBoundingClientRect()
-  return { right: vp.w - r.right, bottom: vp.h - r.bottom }
+  return { left: r.left, top: r.top }
 }
 
-export const sameCorner = (a: Corner | null, b: Corner | null) =>
-  a === b || (!!a && !!b && Math.abs(a.right - b.right) < 0.5 && Math.abs(a.bottom - b.bottom) < 0.5)
+export const sameSpot = (a: Spot | null, b: Spot | null) =>
+  a === b || (!!a && !!b && Math.abs(a.left - b.left) < 0.5 && Math.abs(a.top - b.top) < 0.5)

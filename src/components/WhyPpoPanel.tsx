@@ -5,7 +5,7 @@ import { useEvidence, useMode } from '../data/hooks'
 import { NodeProvider } from '../data/NodeProvider'
 import { useNetwork } from '../data/nodes'
 import type { WhyBar, WhyPpo } from '../data/types'
-import { clampCorner, cornerOf, loadCorner, saveCorner, sameCorner, type Corner } from './floatPosition'
+import { clampSpot, loadSpot, sameSpot, saveSpot, spotOf, type Spot } from './floatPosition'
 import './whyPpo.css'
 
 const OPEN_KEY = 'stc.whyPpo.open'
@@ -35,14 +35,14 @@ function saveOpen(open: boolean): void {
 
 /**
  * Floating "Why PPO?" explainer, rendered once outside the routes so it stays put while
- * pages change. It follows the junction in the URL (or the network's default junction)
- * and shows only when that junction has recorded results to cite.
+ * pages change. It appears only on a junction's own pages (not on the Network page), follows
+ * the junction in the URL and shows only when that junction has recorded results to cite.
  */
 export function WhyPpoPanel() {
   const { network } = useNetwork()
   const match = useMatch('/node/:id/*')
-  const id = match?.params.id ?? network?.defaultNode
-  const node = network?.nodes.find((n) => n.id === id && n.status === 'live' && n.dataDir)
+  const id = match?.params.id
+  const node = id ? network?.nodes.find((n) => n.id === id && n.status === 'live' && n.dataDir) : undefined
   if (!node) return null
   return (
     <NodeProvider node={node}>
@@ -66,10 +66,13 @@ function WhyPpoFloat() {
   const heading = useRef<HTMLHeadingElement>(null)
   const pill = useRef<HTMLButtonElement>(null)
   const focusAfter = useRef<'panel' | 'pill' | null>(null)
-  const [corner, setCorner] = useState<Corner | null>(loadCorner)
+  // `spot`: where the user put it (stored). `shown`: the same spot clamped into the viewport for
+  // the element currently drawn (pill or panel), recomputed after open/collapse and on resize.
+  const [spot, setSpot] = useState<Spot | null>(loadSpot)
+  const [shown, setShown] = useState<Spot | null>(null)
   const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches)
   const [menuOpen, setMenuOpen] = useState(false)
-  const drag = useRef<{ id: number; x0: number; y0: number; start: Corner; last: Corner; moved: boolean } | null>(null)
+  const drag = useRef<{ id: number; x0: number; y0: number; start: Spot; last: Spot; moved: boolean } | null>(null)
   const suppressClick = useRef(false)
   /** Whether the last press began on the drag handle (pointer capture retargets the dblclick to the header). */
   const pressedHandle = useRef(false)
@@ -103,38 +106,40 @@ function WhyPpoFloat() {
   // The element being placed: the open panel (not on phones, where it is a bottom sheet) or the pill.
   const target = useCallback((): HTMLElement | null => (open ? (narrow ? null : panel.current) : pill.current), [open, narrow])
 
-  // Keep a remembered position inside the viewport: after opening/collapsing (sizes differ) and on resize.
+  // Draw the remembered spot inside the viewport (after opening/collapsing, as sizes differ, and on
+  // resize) without changing the spot itself, so collapsing returns the pill exactly to it.
   useLayoutEffect(() => {
     const fit = () => {
       const el = target()
-      if (!el || !corner) return
-      const next = clampCorner(corner, el.offsetWidth, el.offsetHeight)
-      if (!sameCorner(next, corner)) {
-        setCorner(next)
-        saveCorner(next)
-      }
+      const next = el && spot ? clampSpot(spot, el.offsetWidth, el.offsetHeight) : null
+      setShown((cur) => (sameSpot(cur, next) ? cur : next))
     }
     fit()
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
-  }, [corner, target])
+  }, [spot, target])
 
   // A moved panel no longer needs the pages' right-hand gutter.
   useLayoutEffect(() => {
-    document.documentElement.classList.toggle('why-moved', corner !== null)
-  }, [corner])
+    const root = document.documentElement
+    root.classList.toggle('why-moved', spot !== null)
+    return () => root.classList.remove('why-moved')
+  }, [spot])
 
-  const moveTo = (p: Corner, save: boolean): Corner => {
+  /** Move the drawn element to `p` (kept inside the viewport); that becomes the remembered spot. */
+  const moveTo = (p: Spot, save: boolean): Spot => {
     const el = target()
-    const next = el ? clampCorner(p, el.offsetWidth, el.offsetHeight) : p
-    setCorner(next)
-    if (save) saveCorner(next)
+    const next = el ? clampSpot(p, el.offsetWidth, el.offsetHeight) : p
+    setSpot(next)
+    setShown(next)
+    if (save) saveSpot(next)
     return next
   }
 
   const resetPosition = () => {
-    setCorner(null)
-    saveCorner(null)
+    setSpot(null)
+    setShown(null)
+    saveSpot(null)
     setMenuOpen(false)
   }
 
@@ -145,7 +150,7 @@ function WhyPpoFloat() {
     // Inside the panel header only the handle and the blank header area start a drag, not its buttons.
     const control = (e.target as HTMLElement).closest('button')
     if (open && control && !control.classList.contains('why-handle')) return
-    const start = corner ?? cornerOf(el)
+    const start = spotOf(el)
     drag.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, start, last: start, moved: false }
     pressedHandle.current = !!control
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -157,7 +162,7 @@ function WhyPpoFloat() {
     const dy = e.clientY - d.y0
     if (!d.moved && Math.hypot(dx, dy) < DRAG_START_PX) return
     d.moved = true
-    d.last = moveTo({ right: d.start.right - dx, bottom: d.start.bottom - dy }, false)
+    d.last = moveTo({ left: d.start.left + dx, top: d.start.top + dy }, false)
   }
   const onPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
     const d = drag.current
@@ -167,20 +172,20 @@ function WhyPpoFloat() {
       // A drag is not a click: swallow the click that follows the release.
       suppressClick.current = true
       setTimeout(() => (suppressClick.current = false), 0)
-      saveCorner(d.last)
+      saveSpot(d.last)
     }
   }
   const dragProps = { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp }
 
   const onMoveKey = (e: KeyboardEvent<HTMLElement>) => {
     const step = e.shiftKey ? KEY_STEP_BIG : KEY_STEP
-    const d = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key]
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
     const el = target()
     if (!d || !el) return
     e.preventDefault()
     e.stopPropagation() // not the slide arrows
-    const from = corner ?? cornerOf(el)
-    moveTo({ right: from.right + d[0], bottom: from.bottom + d[1] }, true)
+    const from = spotOf(el)
+    moveTo({ left: from.left + d[0], top: from.top + d[1] }, true)
   }
 
   // Close the menu on any press outside it.
@@ -214,7 +219,8 @@ function WhyPpoFloat() {
   const slides = why.slides
   const go = (i: number) => setSlide((i + slides.length) % slides.length)
 
-  const place = corner && !(open && narrow) ? { right: corner.right, bottom: corner.bottom } : undefined
+  const at = shown ?? spot
+  const place = at && !(open && narrow) ? { left: at.left, top: at.top, right: 'auto', bottom: 'auto' } : undefined
   const help = (
     <span id="why-move-help" className="visually-hidden">
       {MOVE_HELP}
@@ -301,7 +307,7 @@ function WhyPpoFloat() {
               </button>
               {menuOpen && (
                 <div className="why-menu" role="menu">
-                  <button type="button" role="menuitem" onClick={resetPosition} disabled={!corner}>
+                  <button type="button" role="menuitem" onClick={resetPosition} disabled={!spot}>
                     Reset position
                   </button>
                 </div>

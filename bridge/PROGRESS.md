@@ -448,6 +448,14 @@ origin (`git push` said up to date).
 - 380 px wide, body 15 px, chart text 13 px, chart rows 25 % taller (30 → 38 px); the slides'
   min-height is the tallest slide (418 px), so all four are 531 px tall.
 - Default places: the pill is bottom-right on every page (the Live Junction "top margin" pill from
-  round 3 is gone; it was the one overlapping the header area at narrow widths); the open
+  round 3 is gone); the open
   panel stays bottom-right with the right-hand gutter (now 420 px), dropped once it is moved.
   Live Junction still starts collapsed. Phones keep the bottom sheet, not draggable there.
+- **Follow-ups requested during the round**:
+  - The panel no longer appears on the Network page (it showed the default junction's panel
+    there); it shows on a junction's own pages only.
+  - Collapsing moved the pill: the pill and the panel shared a bottom-right anchor, so the pill
+    landed at the panel's bottom-right corner. Now they share the **top-left** spot (the pill
+    takes the panel header's place), and clamping is display-only: opening a pill parked near
+    the bottom nudges the taller panel up to fit, and collapsing returns the pill to its own spot.
+    Storage key changed to `stc.whyPpo.spot` (`{left, top}`); an old `stc.whyPpo.pos` is ignored.
