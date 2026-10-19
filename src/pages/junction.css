@@ -532,6 +532,12 @@
   outline-offset: 2px;
 }
 
+/* Phones: the table scrolls sideways inside the card, never the page. (.table-scroll's own rule
+   is in dashboard.css, which only loads with the dashboard.) */
+.scenario-ref .table-scroll {
+  overflow-x: auto;
+}
+
 .scenario-ref table {
   width: 100%;
   border-collapse: collapse;

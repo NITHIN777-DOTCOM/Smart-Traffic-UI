@@ -349,3 +349,27 @@ origin (`git push` said up to date).
 - Fixed on the way: `.assumed-pill` never wrapped (`.pill`'s `nowrap` came later in the CSS);
   in the narrower Round robin card it overflowed. Now `.pill.assumed-pill`.
 - The backdrop text backing no longer applies inside cards (`:not(.card *)`).
+
+### Finishing the round
+
+- Fixed on the way: at 390 px the Live Junction page scrolled sideways by 110 px. The SUMO
+  reference table's `.table-scroll` wrapper only gets its `overflow` from dashboard.css, which
+  loads with the (lazy) dashboard; junction.css now gives it `overflow-x: auto` too.
+- Checks: `npm run build` and `npm run lint` clean; bridge tests 20 passed; convert run twice →
+  all six files byte-identical, and identical to the committed `public/data/nodes/J1/`; PPO repo
+  `git status --porcelain` empty; no banned words in the UI, data or READMEs.
+- Headless Chrome over CDP (the checks from earlier rounds were not in the repo, so they were
+  rewritten): **92/92** — every page at 1440×900 and 390×844 (renders, no console errors, no
+  sideways page scroll, no banned words, one backdrop on node pages / none on Network), backdrop
+  properties, the J1 tag (href, keyboard Tab + Enter) and beacon click opening Live Junction,
+  planned beacons → empty state, dashed links + labels, "Illustrative map", phone pan starting on
+  J1, all three modes on Live Junction (moving, pause freezes, resume, seek rebuilds at the new
+  time, pill clear of the junction), panel width / no overlap while scrolling on Control,
+  Dashboard and Network, persistence across reload and in-app navigation, collapse on Live
+  Junction and in LQF, bottom sheet at 390 px, reduced motion.
+- Traffic, final build, 30 s per mode: 0 overlaps, 0 entries on red, 0 vehicles removed in view;
+  same seed twice → identical, seed 7 → different.
+- fps (final build): ~40 vehicles, no videos: 60.0 with and without the backdrop (4 runs);
+  1440×900 data-driven: 59.9 (t=500) and 52.2 (t=170, videos decoding after a seek; the same
+  scenario read 59.9 earlier); 390×844: 59.7. With the three videos at 2400 px: ~30, limited by
+  headless software video decoding (unchanged with the traffic layer hidden).
