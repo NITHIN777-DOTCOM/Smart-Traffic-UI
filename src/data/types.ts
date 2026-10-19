@@ -423,6 +423,8 @@ export interface DataSource {
    * sources only: lets the junction animation step through clip time reproducibly.
    */
   decisionAt?(t: number): Decision | null
+  /** Every mode's decision timeline (replay sources only; the Hardware page simulates any mode). */
+  getTimelines?(): Promise<Partial<Record<Mode, Decision[]>>>
   getMetrics(range: MetricsRange): Promise<Metrics>
   /** Recorded-run provenance and results; null for sources without them (mock, api). */
   getEvidence(): Promise<Evidence | null>

@@ -145,6 +145,13 @@ export class StaticDataSource implements DataSource {
     return point ? { ...d, queue: point.queue, vehicles: point.vehicles } : d
   }
 
+  async getTimelines(): Promise<Partial<Record<Mode, Decision[]>>> {
+    const { timelines } = await this.loaded
+    const out: Partial<Record<Mode, Decision[]>> = {}
+    for (const [m, tl] of Object.entries(timelines)) out[m as Mode] = tl.timeline
+    return out
+  }
+
   subscribeDecisions(cb: (d: Decision) => void): () => void {
     let data: Loaded | null = null
     let lastKey = ''

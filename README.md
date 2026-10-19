@@ -6,10 +6,11 @@ Stack: React 19 · Vite 6 · TypeScript · React Router · Recharts.
 
 | Route                  | Page          | What it shows                                                                                     |
 | ---------------------- | ------------- | ------------------------------------------------------------------------------------------------- |
-| `/`                    | Network       | Animated top-down map of the corridor J0 — J1 — J2: J1 live, J0/J2 planned; the entry page          |
+| `/`                    | Network       | Tilted city map with the junctions: J1 live; J0, J2 and J3 planned; the entry page                 |
 | `/node/:id/control`    | Control       | PPO model / Longest Queue First / Round robin selector, device and fail-safe status, mode history   |
 | `/node/:id/live`       | Live Junction | Animated T-junction, three synced camera feeds, current decision (and why LQF chose it), scrub bar  |
 | `/node/:id/dashboard`  | Dashboard     | Observed results for the selected mode, per-arm charts that grow with playback, SUMO results       |
+| `/node/:id/hardware`   | Hardware      | Simulated Raspberry Pi → ESP32 → signal heads: LEDs, message log, fault triggers and fail-safe      |
 
 The v1 routes `/junction` and `/dashboard` redirect to J1 (`nodes.json` → `defaultNode`).
 
@@ -227,7 +228,23 @@ To regenerate the PPO timeline after changing the simulator: `node scripts/gen-p
 
 `npm run deploy` builds and publishes `dist/` to the `gh-pages` branch. The build copies `index.html` to `404.html` so deep links like `/node/J1/live` work. The videos are not deployed (see above), so feeds show the placeholder unless `VITE_VIDEO_BASE_URL` points somewhere public.
 
+### Hardware page (simulated)
+
+`/node/:id/hardware` (header link "Hardware"; the Control page's device and fail-safe tiles link
+to it) shows what the Raspberry Pi edge runner and the four-head ESP32 controller would do while
+replaying the selected run. The diagram (cameras → Pi → ESP32 → signal heads) animates as frames
+and acks flow, the LEDs show the ESP32's applied mask, and a log lists every serial frame exactly as
+the Pi writes it (`2145
+`) with the simulated reply (`OK 2145`), in clip time. Triggers simulate
+an ESP32 that stops acknowledging, a lost camera, a policy/validation error, a mode switch and
+recovery. They follow the PPO repo's rules (0.2 s ack timeout, 3 failed camera ticks, 15 s ESP32
+watchdog, 3 s yellow + 2 s all-red), change only this page's simulation and reset on reload. The
+state machine is `src/hardware/sim.ts` (the protocol constants are in `protocol.ts`, the tests in
+`sim.test.ts`, run with `npm test`); a real Pi client can replace it behind the same interface.
+The contract, with sources, is in [docs/HARDWARE_API.md](docs/HARDWARE_API.md).
+
 ## Other docs
 
+- [docs/HARDWARE_API.md](docs/HARDWARE_API.md): UI ↔ Pi ↔ ESP32 contract (serial protocol from the PPO repo, proposed HTTP/WebSocket endpoints, sequence diagrams)
 - [SYSTEM_ANALYSIS.md](SYSTEM_ANALYSIS.md): analysis of the Smart-Traffic-PPO system
 - [INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md): hardware/gateway notes (written for the previous UI)

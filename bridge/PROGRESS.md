@@ -406,3 +406,28 @@ origin (`git push` said up to date).
   box now uses the map's own aspect ratio (`aspect-ratio: 1200/700`) at a placement found by
   measuring the projected pins; all four junctions and every label are inside the stage at
   1440 and 390 px (phone: inside the pannable 760 px stage).
+
+### Part 3: simulated hardware
+
+- Read (read-only) from the PPO repo @ dfd7c5e: src/deployment/esp32_client.py, esp32_wifi_client.py,
+  traffic_light_bridge.py, signal_program.py, signal_controller.py, intersection_runner.py;
+  firmware/esp32_4head_traffic/*.ino; hardware/esp32_wifi_controller/*.ino; configs/intersection.yaml,
+  traffic.yaml; paper.tex:357-359. Every protocol detail in docs/HARDWARE_API.md cites file:line.
+- Two transports exist: USB serial to the four-head ESP32 (12-bit mask, `OK <mask>` / `REJ`, 0.2 s
+  ack timeout, 15 s firmware watchdog), which is what the runner uses; and a Wi-Fi TCP two-head
+  prototype (6-bit mask, port 8888, no ack, no watchdog), documented but not simulated.
+- `src/hardware/protocol.ts` mirrors the encoding and validation; `sim.ts` is a clip-time state
+  machine (5 s ticks, camera failure counts, fail-safe reasons named like the runner's, ESP32
+  applied mask and watchdog); 12 vitest tests (`npm test`; vitest 3.2.4 added as a dev dependency).
+- Faithful-to-the-code details that may surprise: after an ack timeout the Pi goes all-red at
+  once in software, but the LEDs keep the last applied mask until the ESP32 watchdog fires 15 s
+  after the last good frame; a policy error is all-red for one tick only (the runner re-decides
+  next tick); recovery goes green at once when the all-red has already lasted 2 s.
+- **Proposed** (not in the repo, marked in the log and the doc): switching the controller at run
+  time (the runner fixes it at start-up) and pushing a frame on every aspect change. The runner
+  pushes once per 5 s tick, so with 3 s + 2 s clearance the LEDs can skip the all-red; the page
+  offers both cadences, default "on change" so the LEDs show the clearance timing as asked.
+- The page's mode is local (starts from the Control page's mode); triggers never touch the
+  recorded data or the global mode, and reset on reload. Replay sources gained
+  `getTimelines()` so the page can follow any mode's timeline.
+- Phone width: the diagram switches to a top-to-bottom layout instead of scrolling sideways.

@@ -7,11 +7,12 @@ const NODE_VIEWS = [
   { to: 'control', label: 'Control' },
   { to: 'live', label: 'Live Junction' },
   { to: 'dashboard', label: 'Dashboard' },
+  { to: 'hardware', label: 'Hardware' },
 ]
 
 const pill = ({ isActive }: { isActive: boolean }) => `nav-pill${isActive ? ' active' : ''}`
 
-/** App header. Inside a junction it names the node and links its three views. */
+/** App header. Inside a junction it names the node and links its views. */
 export function Header({ node }: { node?: NodeDef }) {
   return (
     <header className="app-header">

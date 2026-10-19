@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import type { KeyboardEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { useAvailableModes, useEvidence, useMode, useModeHistory, useNode, useStatus } from '../data/hooks'
 import { MODE_LABEL } from '../data/labels'
 import { cycleText, modeText, roundRobinCycle } from '../data/modeText'
@@ -120,6 +121,7 @@ export function ControlPage() {
             {status ? (placeholder ? 'Not connected' : status.piOnline ? 'Online' : 'Offline') : '—'}
           </span>
           <span className="muted tile-sub">{placeholder ? 'Placeholder' : (status?.ip ?? 'IP unknown')}</span>
+          <HardwareLink nodeId={node.id} />
         </div>
         <div className="tile">
           <span className="eyebrow">Signal controller</span>
@@ -128,6 +130,7 @@ export function ControlPage() {
             {status ? (placeholder ? 'Not connected' : status.esp32 ? 'ESP32 linked' : 'ESP32 not linked') : '—'}
           </span>
           <span className="muted tile-sub">{placeholder ? 'Placeholder' : 'Serial / Wi-Fi'}</span>
+          <HardwareLink nodeId={node.id} />
         </div>
         <div className="tile">
           <span className="eyebrow">Fail-safe</span>
@@ -144,6 +147,7 @@ export function ControlPage() {
           <span className="muted tile-sub">
             {failsafe && !failsafe.applicable ? `Fail-safe: ${failsafe.reason}` : (failsafe?.reason ?? 'All arms red if the controller loses contact')}
           </span>
+          <HardwareLink nodeId={node.id} />
         </div>
         <div className="tile">
           <span className="eyebrow">Cameras</span>
@@ -245,5 +249,14 @@ function ModeCard(props: { active: boolean; title: string; subtitle: string; bod
       {props.note &&
         (props.assumed ? <span className="pill assumed-pill">{props.note}</span> : <span className="muted note">{props.note}</span>)}
     </article>
+  )
+}
+
+/** The device tiles lead to the Hardware page, where the Pi, the ESP32 and the fail-safe are simulated. */
+function HardwareLink({ nodeId }: { nodeId: string }) {
+  return (
+    <Link to={`/node/${nodeId}/hardware`} className="tile-link">
+      See it on the simulated hardware →
+    </Link>
   )
 }

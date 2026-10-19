@@ -102,6 +102,10 @@ export class MockDataSource implements DataSource {
     return delay([...this.history])
   }
 
+  async getTimelines(): Promise<Partial<Record<Mode, Decision[]>>> {
+    return this.timelines
+  }
+
   decisionAt(t: number): Decision {
     return decisionAt(this.timelines[this.mode], t)
   }

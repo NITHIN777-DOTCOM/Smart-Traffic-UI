@@ -1,0 +1,435 @@
+.hardware-page {
+  gap: 20px;
+}
+
+.hw-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.sim-badge {
+  border-style: dashed;
+  border-color: var(--sig-yellow);
+  color: var(--sig-yellow);
+  font-weight: 600;
+}
+
+.hw-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  gap: 20px;
+}
+
+@media (max-width: 1000px) {
+  .hw-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Diagram ---------- */
+
+.hw-diagram {
+  padding: 16px;
+  display: flex;
+  align-items: center;
+}
+
+.hw-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.hw-diagram .box {
+  fill: var(--bg);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+.hw-diagram .box.alarm {
+  stroke: var(--sig-red);
+  stroke-width: 2.5;
+}
+
+.hw-diagram .box-title {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.hw-diagram .box-sub {
+  fill: var(--muted);
+  font-size: 12px;
+}
+
+.hw-diagram .txt-red {
+  fill: var(--sig-red);
+  font-weight: 600;
+}
+
+.hw-diagram .lens {
+  fill: var(--accent);
+}
+
+.cam.lost .lens {
+  fill: var(--sig-red);
+}
+
+.wire {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+/* Frames flowing from the cameras to the Pi. */
+.cam-wire {
+  stroke-dasharray: 6 8;
+  animation: hw-flow 1.2s linear infinite;
+}
+
+.cam.lost .cam-wire {
+  stroke: var(--sig-red);
+  stroke-dasharray: 3 6;
+  animation: none;
+  opacity: 0.8;
+}
+
+@keyframes hw-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.wire.serial {
+  stroke-width: 3;
+}
+
+.wire.serial.broken {
+  stroke: var(--sig-red);
+  stroke-dasharray: 5 5;
+}
+
+.wire-label {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.head-wire {
+  stroke: var(--border);
+}
+
+/* A frame travelling Pi → ESP32, and its ack travelling back. */
+.pulse {
+  fill: var(--accent-light);
+  opacity: 0;
+}
+
+.pulse.tx {
+  animation: hw-tx 0.6s ease-out;
+}
+
+.pulse.rx {
+  fill: var(--sig-green);
+  animation: hw-rx 0.6s ease-out 0.15s;
+}
+
+.pulse.tx.v {
+  animation-name: hw-tx-v;
+}
+
+.pulse.rx.v {
+  animation-name: hw-rx-v;
+}
+
+@keyframes hw-tx {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(90px);
+    opacity: 0.2;
+  }
+}
+
+@keyframes hw-rx {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(-90px);
+    opacity: 0.2;
+  }
+}
+
+@keyframes hw-tx-v {
+  from {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(116px);
+    opacity: 0.2;
+  }
+}
+
+@keyframes hw-rx-v {
+  from {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-116px);
+    opacity: 0.2;
+  }
+}
+
+.head-body {
+  fill: #0e0e0e;
+  stroke: var(--border);
+}
+
+.head.unused {
+  opacity: 0.55;
+}
+
+.led-red {
+  fill: var(--sig-red-off);
+}
+
+.led-yellow {
+  fill: var(--sig-yellow-off);
+}
+
+.led-green {
+  fill: var(--sig-green-off);
+}
+
+.led-red.lit {
+  fill: var(--sig-red);
+  filter: drop-shadow(0 0 5px var(--sig-red));
+}
+
+.led-yellow.lit {
+  fill: var(--sig-yellow);
+  filter: drop-shadow(0 0 5px var(--sig-yellow));
+}
+
+.led-green.lit {
+  fill: var(--sig-green);
+  filter: drop-shadow(0 0 5px var(--sig-green));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cam-wire {
+    animation: none;
+  }
+
+  .pulse.tx,
+  .pulse.rx {
+    animation: none;
+  }
+}
+
+/* ---------- Status and triggers ---------- */
+
+.hw-controls {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hw-controls h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.hw-status {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.hw-status li {
+  display: grid;
+  grid-template-columns: 14px 120px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+}
+
+.hw-status strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.hw-status .txt-red {
+  color: var(--sig-red);
+}
+
+.hw-triggers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hw-triggers .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hw-cam-trigger,
+.hw-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hw-cam-trigger select {
+  height: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.btn-restore {
+  border-color: var(--sig-green);
+}
+
+.hw-cadence {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.hw-cadence legend {
+  padding: 0 4px;
+  color: var(--muted);
+}
+
+.hw-cadence label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- Log ---------- */
+
+.hw-log {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hw-log-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+}
+
+.hw-log-head h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.hw-log-head .muted {
+  font-size: 13px;
+}
+
+.hw-log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 360px;
+  overflow-y: auto;
+  font-size: 13px;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+.hw-log-list li {
+  display: grid;
+  grid-template-columns: 64px 92px minmax(0, 1fr);
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--divider);
+}
+
+.log-t {
+  color: var(--muted);
+}
+
+.log-from {
+  color: var(--muted);
+}
+
+.log-text {
+  overflow-wrap: anywhere;
+}
+
+.log-tx .log-text {
+  color: var(--accent-light);
+}
+
+.log-ack .log-text {
+  color: var(--sig-green);
+}
+
+.log-error .log-text,
+.log-esp .log-text {
+  color: #ff8a8a;
+}
+
+.log-camera .log-text {
+  color: #ffd36b;
+}
+
+.proposed-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px dashed var(--muted);
+  border-radius: 6px;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 11px;
+}
+
+.hw-foot {
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .hw-log-list li {
+    grid-template-columns: 58px minmax(0, 1fr);
+  }
+
+  .log-from {
+    display: none;
+  }
+
+  .hw-status li {
+    grid-template-columns: 14px minmax(0, 1fr);
+  }
+
+  .hw-status li strong {
+    grid-column: 2;
+  }
+}

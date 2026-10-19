@@ -157,6 +157,12 @@
   font-size: 14px;
 }
 
+.tile-link {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--accent-light);
+}
+
 .history {
   padding: 28px;
   display: flex;

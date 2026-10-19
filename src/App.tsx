@@ -6,6 +6,7 @@ import { WhyPpoPanel } from './components/WhyPpoPanel'
 import { NodeProvider } from './data/NodeProvider'
 import { nodeTitle, useNetwork } from './data/nodes'
 import { ControlPage } from './pages/ControlPage'
+import { HardwarePage } from './pages/HardwarePage'
 import { JunctionPage } from './pages/JunctionPage'
 import { NetworkPage } from './pages/NetworkPage'
 
@@ -29,6 +30,7 @@ export function App() {
           <Route index element={<Navigate to="live" replace />} />
           <Route path="control" element={<ControlPage />} />
           <Route path="live" element={<JunctionPage />} />
+          <Route path="hardware" element={<HardwarePage />} />
           <Route
             path="dashboard"
             element={
