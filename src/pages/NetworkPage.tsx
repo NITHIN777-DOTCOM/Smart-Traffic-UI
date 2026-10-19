@@ -5,7 +5,7 @@ import { HoloCityMap } from '../components/city/HoloCityMap'
 import { cityGeometry } from '../components/city/cityGeometry'
 import '../components/city/city.css'
 import { useEvidence, useMode, useNode } from '../data/hooks'
-import { ARM_LABEL, MODE_LABEL } from '../data/labels'
+import { LINK_ARM_LABEL, MODE_LABEL } from '../data/labels'
 import { NodeProvider } from '../data/NodeProvider'
 import { networkLinks, nodeTitle, useMapLayout, useNetwork, type MapLayout, type Network, type NodeDef } from '../data/nodes'
 import './network.css'
@@ -38,8 +38,16 @@ export function NetworkPage() {
 
 type Anchors = Record<string, { x: number; y: number }>
 
-/** Neighbour links run beside the main road (map units north of it), so the road glow doesn't hide them. */
+/** Neighbour links run beside their road (map units to one side), so the road glow doesn't hide them. */
 const LINK_LIFT = 22
+
+/** Perpendicular offset for a link: north of an east-west link, east of a north-south one. */
+function linkOffset(a: { x: number; y: number }, b: { x: number; y: number }): [number, number] {
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+  const nx = Math.abs(b.y - a.y) / len
+  const ny = -Math.abs(b.x - a.x) / len
+  return [nx * LINK_LIFT, ny * LINK_LIFT]
+}
 /** Where the "Current intersection" tag sits relative to its beacon (px, upright overlay). */
 const TAG_DX = 150
 const TAG_DY = 112
@@ -101,10 +109,11 @@ function CityMap({ network, map, onPlanned }: { network: Network; map: MapLayout
             {links.map((l) => {
               const a = pin.get(l.a.id)!
               const b = pin.get(l.b.id)!
+              const [ox, oy] = linkOffset(a, b)
               return (
                 <g key={`${l.a.id}-${l.b.id}`}>
-                  <line x1={a.x} y1={a.y - LINK_LIFT} x2={b.x} y2={b.y - LINK_LIFT} className="holo-link" />
-                  <circle cx={(a.x + b.x) / 2} cy={(a.y + b.y) / 2 - LINK_LIFT} r={1} className="holo-anchor" data-anchor={`${l.a.id}-${l.b.id}`} />
+                  <line x1={a.x + ox} y1={a.y + oy} x2={b.x + ox} y2={b.y + oy} className="holo-link" />
+                  <circle cx={(a.x + b.x) / 2 + ox} cy={(a.y + b.y) / 2 + oy} r={1} className="holo-anchor" data-anchor={`${l.a.id}-${l.b.id}`} />
                 </g>
               )
             })}
@@ -141,9 +150,18 @@ function CityMap({ network, map, onPlanned }: { network: Network; map: MapLayout
 
         {links.map((l) => {
           const a = anchors[`${l.a.id}-${l.b.id}`]
+          // Above an east-west link; beside (to the right of) a north-south one.
+          const pa = pin.get(l.a.id)!
+          const pb = pin.get(l.b.id)!
+          const vertical = Math.abs(pb.y - pa.y) > Math.abs(pb.x - pa.x)
           return (
             a && (
-              <p key={`${l.a.id}-${l.b.id}`} className="holo-link-label" style={{ left: a.x, top: a.y - 54 }} title={network.links.label}>
+              <p
+                key={`${l.a.id}-${l.b.id}`}
+                className={`holo-link-label${vertical ? ' beside' : ''}`}
+                style={vertical ? { left: a.x + 18, top: a.y - 20 } : { left: a.x, top: a.y - 54 }}
+                title={network.links.label}
+              >
                 Neighbour data sharing — design only (paper §7), not implemented
               </p>
             )
@@ -239,7 +257,7 @@ function NodeCards({ network, onPlanned }: { network: Network; onPlanned: (n: No
           </div>
           <p className="muted">{n.description}</p>
           <p className="muted node-links-text">
-            {n.neighbours.map((nb) => `${ARM_LABEL[nb.viaArm]} arm → ${nb.id}`).join(' · ')}
+            {n.neighbours.map((nb) => `${LINK_ARM_LABEL[nb.viaArm]} arm → ${nb.id}`).join(' · ')}
           </p>
           {n.status === 'live' && n.dataDir ? (
             <div className="node-card-actions">

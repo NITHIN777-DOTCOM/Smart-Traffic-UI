@@ -25,10 +25,12 @@
 
 .holo-stage .holo-tilt {
   position: absolute;
-  left: -4%;
-  top: -34%;
-  width: 108%;
-  height: 162%;
+  /* The map's own aspect ratio, so the SVG's "slice" never crops its sides; placed (measured) so
+     all four junctions and their labels stay inside the stage at desktop and phone widths. */
+  left: 2%;
+  top: -10%;
+  width: 100%;
+  aspect-ratio: 1200 / 700;
 }
 
 .holo-marks {
@@ -267,6 +269,11 @@
   pointer-events: none;
 }
 
+.holo-link-label.beside {
+  transform: none;
+  text-align: left;
+}
+
 .holo-map-label {
   position: absolute;
   z-index: 2;
@@ -372,6 +379,10 @@
   .holo-stage {
     min-width: 760px;
     height: 460px;
+  }
+
+  .holo-stage .holo-tilt {
+    top: -4%;
   }
 
   .map-hint {

@@ -159,8 +159,8 @@ two places:
 
 - **Network page**: tilted in 3D (`rotateX(50deg) rotateZ(-8deg)`) with fog at the top and bottom,
   a pulsing amber beacon at J1 with the "Current intersection · J1" tag on a leader line (the tag,
-  a keyboard-focusable link, and the beacon both open J1's Live Junction), grey beacons at J0 and
-  J2 ("Planned — not deployed", same empty-state panel), the dashed "design only (paper §7)"
+  a keyboard-focusable link, and the beacon both open J1's Live Junction), grey beacons at J0, J2
+  and J3 ("Planned — not deployed", same empty-state panel), the dashed "design only (paper §7)"
   neighbour links and slow light pulses along the main roads (off under reduced motion). At phone
   width it pans inside its card and starts on J1.
 - **Control, Live Junction and Dashboard**: the same tilted city as one fixed, static layer behind

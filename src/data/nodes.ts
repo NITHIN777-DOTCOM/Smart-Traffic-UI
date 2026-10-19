@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { UI_CONFIG } from '../config/ui'
 import type { Arm } from './types'
 
+/** An arm on either end of a neighbour link: planned junctions may have a North arm. */
+export type LinkArm = Arm | 'north'
+
 /** Root of the static data: nodes.json plus one folder per live node. */
 export const DATA_ROOT = import.meta.env.VITE_STATIC_DATA_URL ?? `${import.meta.env.BASE_URL}data/`
 
@@ -10,9 +13,9 @@ export type NodeStatus = 'live' | 'planned'
 export interface Neighbour {
   id: string
   /** This node's arm that leads to the neighbour. */
-  viaArm: Arm
+  viaArm: LinkArm
   /** The neighbour's arm at the other end. */
-  theirArm: Arm
+  theirArm: LinkArm
 }
 
 export interface NodeDef {
@@ -39,9 +42,9 @@ export interface Network {
 
 export interface Link {
   a: NodeDef
-  aArm: Arm
+  aArm: LinkArm
   b: NodeDef
-  bArm: Arm
+  bArm: LinkArm
 }
 
 let cached: Promise<Network> | null = null

@@ -27,7 +27,8 @@
    "dataDir": "nodes/J1/",
    "neighbours": [
     { "id": "J0", "viaArm": "west", "theirArm": "east" },
-    { "id": "J2", "viaArm": "east", "theirArm": "west" }
+    { "id": "J2", "viaArm": "east", "theirArm": "west" },
+    { "id": "J3", "viaArm": "south", "theirArm": "north" }
    ]
   },
   {
@@ -39,6 +40,16 @@
    "arms": [],
    "dataDir": null,
    "neighbours": [{ "id": "J1", "viaArm": "west", "theirArm": "east" }]
+  },
+  {
+   "id": "J3",
+   "name": "J3",
+   "description": "South neighbour of J1, at the end of its South road",
+   "status": "planned",
+   "position": { "x": 1, "y": 1 },
+   "arms": [],
+   "dataDir": null,
+   "neighbours": [{ "id": "J1", "viaArm": "north", "theirArm": "south" }]
   }
  ]
 }

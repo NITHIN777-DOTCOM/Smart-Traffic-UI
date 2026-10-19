@@ -390,3 +390,19 @@ origin (`git push` said up to date).
   60 bins it would have been ~10 px wide and unlabelable, hence its own panel. Its tooltip gives
   the range and sample count. "Show whole clip" only reveals bins; "Up to now" still means up to
   the playhead.
+
+### Part 2: J3 on the network map
+
+- J3 added as a planned node in nodes.json (position x 1, y 1) and map.json (pin at the end of
+  J1's South road; the `south-spur` main road now ends there instead of running off the map).
+  The link is J1 South arm ↔ J3 **North** arm: `Arm` is West/East/South (J1's arms, used all over
+  the replay code), so neighbour links got their own `LinkArm = Arm | 'north'` instead of
+  widening `Arm`.
+- Neighbour links are offset perpendicular to their direction (north of east-west links, east
+  of north-south ones), and the label of a north-south link sits beside it, not above.
+- **Fixed on the way**: last round's final tilt tweak (`top: -34%`, height 162 %) made the tilt
+  box taller than the map's aspect, so the SVG's "slice" cropped the sides and J0 sat off the
+  left edge of the stage (the checks then only counted the beacons, not their visibility). The
+  box now uses the map's own aspect ratio (`aspect-ratio: 1200/700`) at a placement found by
+  measuring the projected pins; all four junctions and every label are inside the stage at
+  1440 and 390 px (phone: inside the pannable 760 px stage).
