@@ -40,7 +40,11 @@
   --rr-line: #8a8a8a;
   --rr-bar: #5a5a5a;
 
-  --font: 'Anthropic Sans', 'Styrene B', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Body and UI text: IBM Plex Sans 400/500/600. Headings and big figures: Space Grotesk 600/700.
+     Timers, chart labels and the message log: IBM Plex Mono 400/500. Self-hosted (src/main.tsx). */
+  --font: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading: 'Space Grotesk', 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
 
   --radius-card: 16px;
   --radius-tile: 14px;

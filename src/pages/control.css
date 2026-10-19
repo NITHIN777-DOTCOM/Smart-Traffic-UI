@@ -17,6 +17,7 @@
   flex-direction: column;
   gap: 10px;
   flex: 1 1 420px;
+  min-width: 0;
 }
 
 .mode-heading {
@@ -28,6 +29,8 @@
   font-size: 16px;
   color: var(--muted);
   line-height: 1.5;
+  /* The model's file name is one long word. */
+  overflow-wrap: anywhere;
 }
 
 /* Segmented PPO | LQF | Round robin selector (a radio group). */

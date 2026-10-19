@@ -391,8 +391,9 @@ function Slide({ why, index }: { why: WhyPpo; index: number }) {
 
 /** Chart width = the panel's content width (380 px panel), so SVG text renders at its set size. */
 const W = 346
-const LABEL_W = 80
-const TEXT_W = 128
+/** Room for the monospaced labels: "Fixed time" (78 px) and "533.5 (528.2–538.6)" (148 px) at 13 px. */
+const LABEL_W = 88
+const TEXT_W = 156
 
 /** Horizontal bars with optional 95% CI whiskers and a direct value label. */
 function Bars({ rows, max }: { rows: (WhyBar & { text: string })[]; max?: number }) {
@@ -436,7 +437,8 @@ function Whisker({ x1, x2, y }: { x1: number; x2: number; y: number }) {
 
 /** Two bars (PPO, LQF) per scenario, labelled directly. */
 function Grouped({ groups }: { groups: Extract<WhyPpo['slides'][number], { id: 'stranded' }>['groups'] }) {
-  const LW = 96
+  // "video_detrac" in the monospaced label font is 94 px.
+  const LW = 104
   const plot = W - LW - 44
   const top = Math.max(...groups.flatMap((g) => [g.ppo.ci[1], g.lqf.ci[1]]))
   const x = (v: number) => LW + (v / top) * plot

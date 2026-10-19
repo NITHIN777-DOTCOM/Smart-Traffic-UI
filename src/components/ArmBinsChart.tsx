@@ -23,7 +23,7 @@ interface Props {
   format: (v: number) => string
 }
 
-const MARGIN = { top: 18, right: 8, bottom: 18, left: 4 }
+const MARGIN = { top: 18, right: 20, bottom: 18, left: 4 }
 
 /**
  * SVG patterns for the bars: the arm colour, told apart by fill pattern as well (solid / hatch /

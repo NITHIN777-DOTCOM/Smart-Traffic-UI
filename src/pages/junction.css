@@ -319,8 +319,7 @@
   border-radius: var(--radius-pill);
   color: var(--on-accent);
   font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font-weight: 500;
   white-space: nowrap;
   flex: none;
 }
@@ -568,7 +567,7 @@
 }
 
 .scenario-ref strong {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text);
 }
 

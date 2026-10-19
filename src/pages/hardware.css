@@ -361,7 +361,6 @@
   max-height: 360px;
   overflow-y: auto;
   font-size: 13px;
-  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
 }
 
 .hw-log-list li {

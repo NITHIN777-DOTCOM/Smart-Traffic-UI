@@ -47,6 +47,41 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+/* Headings, card and panel titles, and the big stat values. */
+h1,
+h2,
+h3,
+.brand,
+.mode-heading,
+.decision-text,
+.kpi-value,
+.tile-value,
+.holo-tag-title,
+.holo-planned-id,
+.hw-diagram .box-title {
+  font-family: var(--font-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Timers and clock readouts, chart axis and value labels, the hardware message log. */
+.time-readout,
+.sig-chip,
+.recharts-wrapper text,
+.why-label,
+.why-value,
+.bins-now-value,
+.hw-log-list {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Plex Sans is loaded up to 600: bold text uses that weight rather than a synthesised 700. */
+b,
+strong,
+th {
+  font-weight: 600;
+}
+
 /* ---------- Header ---------- */
 
 .app-header {
