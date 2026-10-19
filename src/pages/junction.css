@@ -25,6 +25,7 @@
 
 /* Clip (not just hide) cars past the far ends, or they grow the scroll area and toggle scrollbars. */
 .junction-grid {
+  position: relative;
   overflow: clip;
   min-width: 1180px;
   display: grid;
@@ -33,6 +34,10 @@
 }
 
 .cell {
+  position: relative;
+  /* Above the traffic layer: vehicles never reach the cards, and keeping the layer under the
+     video feeds stops the browser repainting it as one big composited layer every frame. */
+  z-index: 3;
   padding: 24px;
   display: flex;
   align-items: flex-start;
@@ -105,19 +110,6 @@
   flex: none;
 }
 
-/* Cars may drive on into the junction square (and fade), but never out the far end. */
-.road-west {
-  clip-path: inset(0 -300px 0 0);
-}
-
-.road-east {
-  clip-path: inset(0 0 0 -300px);
-}
-
-.road-south {
-  clip-path: inset(-300px 0 0 0);
-}
-
 .centre-line {
   position: absolute;
   inset: 0;
@@ -156,13 +148,6 @@
   top: 10px;
   width: 100px;
   height: 6px;
-}
-
-.car {
-  position: absolute;
-  left: 0;
-  top: 0;
-  will-change: transform;
 }
 
 .arm-label {
@@ -582,5 +567,32 @@
 }
 
 .scenario-ref .ref-plain {
+  color: var(--muted);
+}
+
+/* ---------- Traffic layer (one SVG over the whole grid) ---------- */
+
+.traffic-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.veh .brake {
+  fill: var(--sig-red-off);
+}
+
+.veh.braking .brake {
+  fill: var(--sig-red);
+}
+
+.traffic-debug {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
   color: var(--muted);
 }

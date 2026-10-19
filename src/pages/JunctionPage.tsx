@@ -4,6 +4,7 @@ import { ScenarioReference } from '../components/ScenarioReference'
 import { DecisionCard } from '../components/junction/DecisionCard'
 import { FeedCard } from '../components/junction/FeedCard'
 import { RoadArm } from '../components/junction/RoadArm'
+import { TrafficDebug, TrafficLayer } from '../components/junction/TrafficLayer'
 import { TrafficEngine, type TrafficInputs } from '../components/junction/traffic'
 import { clock } from '../data'
 import { useClock, useDecision, useEvidence, useMode, useNode } from '../data/hooks'
@@ -17,6 +18,7 @@ const QUEUE_GROWTH_S = 6
 /** Keep a few cars visibly waiting at every red light. */
 const MIN_RED_QUEUE = 2
 
+/** Signals, queues and vehicle counts for the animation at clip time `t`, from the data. */
 function trafficInputs(d: Decision | null, t: number): TrafficInputs {
   const out = {} as TrafficInputs
   const state = d ? junctionStateAt(d, t) : null
@@ -24,10 +26,16 @@ function trafficInputs(d: Decision | null, t: number): TrafficInputs {
     const signal: Signal = state?.arms[arm].signal ?? 'red'
     const base = d?.queue[arm] ?? 3
     const grown = d && signal !== 'green' ? Math.floor(Math.max(0, t - d.t) / QUEUE_GROWTH_S) : 0
-    out[arm] = { signal, targetQueue: signal === 'green' ? base : Math.max(MIN_RED_QUEUE, base + grown) }
+    out[arm] = {
+      signal,
+      targetQueue: signal === 'green' ? base : Math.max(MIN_RED_QUEUE, base + grown),
+      targetCount: d?.vehicles[arm] ?? 3,
+    }
   }
   return out
 }
+
+const SHOW_TRAFFIC_DEBUG = new URLSearchParams(window.location.search).has('debug')
 
 const ARM_SENTENCE: Record<Signal, string> = {
   green: 'cars moving into the junction on a green signal',
@@ -39,18 +47,30 @@ export function JunctionPage() {
   const snap = useClock()
   const decision = useDecision()
   const { mode } = useMode()
-  const { node } = useNode()
+  const { node, source } = useNode()
   const { data: evidence } = useEvidence()
   const assumedNote = mode === 'round_robin' && evidence ? evidence.runInfo.signalTimingLabel : undefined
 
+  // Replay sources answer for any clip time, so the animation steps through time reproducibly;
+  // a live source only has its latest decision.
   const decisionRef = useRef(decision)
+  const sourceRef = useRef(source)
   useEffect(() => {
     decisionRef.current = decision
-  }, [decision])
+    sourceRef.current = source
+  }, [decision, source])
 
-  const [engine] = useState(() => new TrafficEngine(clock, () => trafficInputs(decisionRef.current, clock.now())))
+  const [engine] = useState(
+    () =>
+      new TrafficEngine(clock, (t) => {
+        const src = sourceRef.current
+        return trafficInputs(src.decisionAt ? src.decisionAt(t) : decisionRef.current, t)
+      }),
+  )
   useEffect(() => {
     engine.start()
+    // Debug only: lets the headless checks inspect the simulation.
+    if (SHOW_TRAFFIC_DEBUG) Object.assign(window, { __traffic: engine })
     return () => engine.stop()
   }, [engine])
 
@@ -69,7 +89,6 @@ export function JunctionPage() {
   const road = (arm: Arm) => (
     <RoadArm
       arm={arm}
-      engine={engine}
       signal={state?.arms[arm].signal ?? 'red'}
       description={`${ARM_LABEL[arm]} arm: ${ARM_SENTENCE[state?.arms[arm].signal ?? 'red']}`}
     />
@@ -94,6 +113,7 @@ export function JunctionPage() {
       </div>
 
       <ClockScrub label="Seek all feeds" />
+      {SHOW_TRAFFIC_DEBUG && <TrafficDebug engine={engine} />}
 
       <div className="junction-scroll">
         <div className="junction-grid">
@@ -128,6 +148,7 @@ export function JunctionPage() {
           <div className="cell">{decision && state && <DecisionCard decision={decision} state={state} mode={mode} note={assumedNote} />}</div>
           {road('south')}
           <div className="cell">{feed('south')}</div>
+          <TrafficLayer engine={engine} />
         </div>
       </div>
 

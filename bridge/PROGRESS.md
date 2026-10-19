@@ -273,3 +273,42 @@ motion, no console errors).
   arrow keys, Escape, persistence across in-app navigation to every page, collapse/expand
   remembered across reload, auto-collapse in LQF/RR, bottom sheet at 390 px, no console errors,
   no banned words) and the 52 earlier page checks still pass.
+
+## 2026-10-19: UI v2 round 3 (branch feat/ui-v2, worked unattended)
+
+Parts 1 (6fab7be, SUMO reference card) and 2 (782fe70, city map) were already committed and on
+origin (`git push` said up to date).
+
+### Part 3: traffic animation on Live Junction
+
+- One simulation (`traffic.ts`) across the three arms and the box, drawn on **one** SVG layer
+  (`TrafficLayer.tsx`) laid over the whole junction grid; geometry is measured from the road
+  elements underneath. The old per-arm lanes, the fade-out into the box and the independent
+  outgoing spawns are gone: every vehicle drives approach → Bezier path → exit lane, off-screen
+  to off-screen.
+- Vehicles: car / auto / bike / scooter / bus / lorry at ~14 px per metre with their own cruise
+  speed, acceleration and braking (`vehicles.ts`); mix weights in `config/ui.ts`.
+- Box entry: the front vehicle of each approach claims its path once it is within its braking
+  distance + 40 px of the line, if its origin arm is green (or yellow and it cannot stop
+  comfortably) and no claimed vehicle has a crossing/merging path. The conflict table is computed
+  from the paths (lane centres closer than 44 px), not hand-written. Following uses any vehicle
+  part within 24 px of the heading line, so it also covers merges in the exit lanes.
+- **Added (not in the brief)**: a vehicle waiting 3 s at a green gets priority over conflicting
+  approaches. Without it, in EW-through the West right-turners waited the whole 85 s green behind
+  the steady East flow (seen in the first run), which read as "green but nothing moves".
+- Deterministic: the simulation steps in fixed 1/60 s increments of *clip* time, reseeded from
+  (seed, seek time) on every seek. To make that exact, the replay sources gained a synchronous
+  `decisionAt(t)` (optional on `DataSource`; the API source has none and falls back to the latest
+  decision). Checked: same seed twice → identical poses after 40 s; seed 7 → different.
+- Debug: `?debug` shows seed / vehicle count / fps and "Reshuffle traffic", and exposes the
+  engine as `window.__traffic` for the headless checks; `?seed=N` sets the seed.
+- `.cell` (feed and decision cards) now sits above the traffic layer (z-index 3). Vehicles never
+  reach the cards; this keeps the SVG under the videos.
+- Checks (headless Chrome over CDP): 0 overlaps (oriented-box test every frame) and 0 vehicles
+  removed while visible over 40 s in each of PPO / LQF / round robin; 0 vehicles entering on red;
+  the flows look reasonable (EW-through 160–190 s: W straight 7, E straight 10, W right 2, E left 1).
+- fps (rAF timing, 10 s): 60.0 at 1440×900 with data-driven traffic (13–24 vehicles); **60.0 with
+  ~40 vehicles** (35–41, arms lengthened to 2300 px, denser inputs, videos removed), 0 frames
+  over 20 ms. With the three 125 MB videos playing at 2400 px, headless Chrome's software decoder
+  holds it at 30 fps *with or without* the traffic layer visible, so the drop is the videos, not
+  the animation.

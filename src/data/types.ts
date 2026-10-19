@@ -418,6 +418,11 @@ export interface DataSource {
   getModeHistory(): Promise<ModeChange[]>
   /** Calls `cb` with the decision in force now, then again on every new decision. */
   subscribeDecisions(cb: (d: Decision) => void): () => void
+  /**
+   * The decision in force at clip time `t`, read synchronously (null until loaded). Replay
+   * sources only: lets the junction animation step through clip time reproducibly.
+   */
+  decisionAt?(t: number): Decision | null
   getMetrics(range: MetricsRange): Promise<Metrics>
   /** Recorded-run provenance and results; null for sources without them (mock, api). */
   getEvidence(): Promise<Evidence | null>

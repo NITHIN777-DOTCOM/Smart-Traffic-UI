@@ -102,6 +102,10 @@ export class MockDataSource implements DataSource {
     return delay([...this.history])
   }
 
+  decisionAt(t: number): Decision {
+    return decisionAt(this.timelines[this.mode], t)
+  }
+
   subscribeDecisions(cb: (d: Decision) => void): () => void {
     let current: Decision | undefined
     const check = () => {

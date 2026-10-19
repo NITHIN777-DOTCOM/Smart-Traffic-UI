@@ -1,91 +1,151 @@
+import { UI_CONFIG } from '../../config/ui'
 import type { ClipClock } from '../../data/clock'
 import { ARMS } from '../../data/signals'
 import type { Arm, Signal } from '../../data/types'
+import { buildRoutes, conflictTable, MOVEMENTS, OFFSCREEN, type Geometry, type Movement, type Route } from './movements'
+import { between, mixSeed, mulberry32, weighted, type Rng } from './rng'
+import { VEHICLES, type VehicleKind } from './vehicles'
 
 /**
- * Car animation for the junction diagram. Each arm has an incoming lane and an
- * outgoing lane, both measured in px along the direction of travel:
- *   incoming: s = 0 at the far end, s = length at the junction edge
- *   outgoing: s = 0 at the junction edge, s = length at the far end
- * `s` is the position of the car's front bumper.
+ * Traffic animation for the Live Junction: one simulation across the three arms and the
+ * junction box, drawn on one shared layer. Each vehicle follows a route (approach lane →
+ * Bezier path through the box → exit lane) from off-screen to off-screen; nothing fades out
+ * or respawns. Distances are px along the route, with 0 where it enters the box.
+ *
+ * The simulation steps in fixed 1/60 s increments of clip time and draws all its randomness
+ * from a seeded PRNG that is re-seeded from (seed, clip time) on every seek, so the same seed
+ * gives the same animation. Only the look is random: queues and vehicle counts follow the data.
  */
 
-export const CAR_LEN = 60
-const GAP = 10
-const V_MAX = 110 // px/s
-const ACCEL = 70
-const BRAKE = 160 // comfortable deceleration used to plan stops
+const STEP_S = 1 / 60
+/** Standstill gap between vehicles, px. */
+const GAP = 9
 const BRAKE_HARD = 420
 /** Brake lights come on above this deceleration (px/s²)… */
 const BRAKE_LIGHT_DECEL = 30
-/** …and stay on until the car has stopped braking for this long, so they don't flicker. */
+/** …and stay on until braking has stopped for this long, so they don't flicker. */
 const BRAKE_LIGHT_HOLD_S = 0.3
-/** Distance from the junction edge to where a stopped car's front bumper rests. */
-export const STOP_OFFSET = 18
-/** On yellow, cars this close to the stop line keep going. */
+/** Where a stopped vehicle's front bumper rests, before the box edge. */
+const STOP_OFFSET = 18
+/** On yellow, vehicles this close to the stop line (or unable to stop comfortably) keep going. */
 const YELLOW_COMMIT = 28
-/** How far into the junction square incoming cars travel while fading out. */
-const FADE_OUT = 260
-
-const COLORS = ['var(--text)', 'var(--accent)', 'var(--muted)', 'var(--accent-light)', 'var(--lane-mark)']
-
-export interface CarView {
-  id: number
-  s: number
-  color: string
-  braking: boolean
-  opacity: number
-}
-
-interface SimCar extends CarView {
-  v: number
-  /** Seconds the brake-light condition has been false. */
-  brakeOffFor: number
-}
-
-interface Lane {
-  cars: SimCar[] // front-most first
-  spawnIn: number
-}
+/** A vehicle claims its path through the box this far (plus its braking distance) before the line. */
+const CLAIM_AHEAD = 40
+/** A vehicle waiting this long at a green gets priority over conflicting approaches. */
+const PRIORITY_WAIT_S = 3
+/** Speed through the box: tight left turns are slowest. */
+const TURN_SPEED = { left: 48, right: 66, straight: Infinity }
+/** Following: another vehicle within this lateral distance of my lane centre line is in my way. */
+const FOLLOW_LAT = 24
+/** Only vehicles this close are checked for following (px, squared below). */
+const FOLLOW_RANGE = 260
+/** A jump in clip time larger than this (seek, a backgrounded tab resuming) rebuilds the scene. */
+const MAX_CATCH_UP_S = 3
 
 export interface ArmInput {
   signal: Signal
-  /** Roughly how many cars should be waiting on this arm. */
+  /** How many vehicles should be queued on this arm while it is red (from the data). */
   targetQueue: number
+  /** How many vehicles should be in view on this arm while it is green (from the data). */
+  targetCount: number
 }
 
 export type TrafficInputs = Record<Arm, ArmInput>
 
-export class TrafficEngine {
-  private lengths: Record<Arm, number> = { west: 0, east: 0, south: 0 }
-  private incoming = {} as Record<Arm, Lane>
-  private outgoing = {} as Record<Arm, Lane>
-  private nextId = 1
-  private frame = 0
-  private listeners = new Set<() => void>()
-  private raf = 0
-  private lastNow = 0
-  private lastClipT = 0
-  private lastSeekId = -1
-  /** Arms whose scene must be rebuilt (first layout, or all of them after a seek). */
-  private needsReset = new Set<Arm>(ARMS)
-  private readonly clock: ClipClock
-  private readonly getInputs: () => TrafficInputs
+export interface VehicleView {
+  id: number
+  kind: VehicleKind
+  color: string
+}
 
-  constructor(clock: ClipClock, getInputs: () => TrafficInputs) {
+interface Vehicle extends VehicleView {
+  route: Route
+  d: number
+  v: number
+  cruise: number
+  accel: number
+  brake: number
+  len: number
+  lateral: number
+  /** Allowed through the stop line: its path through the box is claimed. */
+  committed: boolean
+  /** Seconds spent waiting at the stop line on green (as the front vehicle). */
+  waitS: number
+  braking: boolean
+  brakeOffFor: number
+  /** Rendered pose: centre, heading in degrees. */
+  x: number
+  y: number
+  angle: number
+  /** Lane-centre front point and heading, refreshed each step for following. */
+  fx: number
+  fy: number
+  hx: number
+  hy: number
+}
+
+const tmp = { x: 0, y: 0, hx: 0, hy: 0 }
+const MAX_LEN = Math.max(...Object.values(VEHICLES).map((s) => s.len))
+
+function readSeedOverride(): number | null {
+  if (typeof window === 'undefined') return null
+  const raw = new URLSearchParams(window.location.search).get('seed')
+  return raw !== null && /^\d+$/.test(raw) ? Number(raw) : null
+}
+
+export class TrafficEngine {
+  private geometry: Geometry | null = null
+  private routes: Record<string, Route> = {}
+  private conflicts: Record<string, Set<string>> = {}
+  private vehicles: Vehicle[] = []
+  private roster: VehicleView[] = []
+  private rosterDirty = false
+  private spawnIn: Record<Arm, number> = { west: 0, east: 0, south: 0 }
+  private rng: Rng = mulberry32(0)
+  private nextId = 1
+  private seedValue = readSeedOverride() ?? UI_CONFIG.traffic.seed
+  private simT = 0
+  private needsReset = true
+  private lastSeekId = -1
+  private raf = 0
+  private readonly rosterListeners = new Set<() => void>()
+  private readonly frameListeners = new Set<() => void>()
+  private readonly clock: ClipClock
+  private readonly getInputs: (t: number) => TrafficInputs
+  /** Debug: frames drawn in the last second. */
+  fps = 0
+  private fpsFrames = 0
+  private fpsSince = 0
+
+  constructor(clock: ClipClock, getInputs: (t: number) => TrafficInputs) {
     this.clock = clock
     this.getInputs = getInputs
-    for (const arm of ARMS) {
-      this.incoming[arm] = { cars: [], spawnIn: 0 }
-      this.outgoing[arm] = { cars: [], spawnIn: 2 + Math.random() * 4 }
-    }
+  }
+
+  get seed(): number {
+    return this.seedValue
+  }
+
+  get count(): number {
+    return this.vehicles.length
+  }
+
+  /** Debug: a new seed, and the scene rebuilt from it. */
+  reshuffle(seed = (this.seedValue * 1103515245 + 12345) % 2147483648): void {
+    this.seedValue = seed
+    this.needsReset = true
   }
 
   start(): void {
-    this.lastNow = performance.now()
+    this.fpsSince = performance.now()
     const loop = (now: number) => {
-      this.step(Math.min(0.1, (now - this.lastNow) / 1000))
-      this.lastNow = now
+      this.frame()
+      this.fpsFrames++
+      if (now - this.fpsSince >= 1000) {
+        this.fps = Math.round((this.fpsFrames * 1000) / (now - this.fpsSince))
+        this.fpsFrames = 0
+        this.fpsSince = now
+      }
       this.raf = requestAnimationFrame(loop)
     }
     this.raf = requestAnimationFrame(loop)
@@ -95,149 +155,306 @@ export class TrafficEngine {
     cancelAnimationFrame(this.raf)
   }
 
-  setLength(arm: Arm, px: number): void {
-    const old = this.lengths[arm]
-    if (Math.abs(old - px) < 1) return
-    this.lengths[arm] = px
-    if (old <= 0) {
-      this.needsReset.add(arm)
-      return
-    }
-    // A resize (e.g. a scrollbar appearing) keeps the scene: stretch positions to the new length.
-    const k = px / old
-    for (const car of this.incoming[arm].cars) car.s *= k
-    for (const car of this.outgoing[arm].cars) car.s *= k
+  /** New layout (first measurement or a resize). Vehicles keep their place relative to the box. */
+  setGeometry(g: Geometry): void {
+    const old = this.geometry
+    if (old && Object.keys(g).every((k) => Math.abs(g[k as keyof Geometry] - old[k as keyof Geometry]) < 0.5)) return
+    this.geometry = g
+    this.routes = buildRoutes(g)
+    this.conflicts = conflictTable(this.routes)
+    for (const v of this.vehicles) v.route = this.routes[v.route.movement.id]
+    if (!old) this.needsReset = true
+    else this.updatePoses()
   }
 
-  subscribe = (cb: () => void): (() => void) => {
-    this.listeners.add(cb)
-    return () => this.listeners.delete(cb)
+  subscribeRoster = (cb: () => void): (() => void) => {
+    this.rosterListeners.add(cb)
+    return () => this.rosterListeners.delete(cb)
   }
 
-  getFrame = (): number => this.frame
+  getRoster = (): VehicleView[] => this.roster
 
-  view(arm: Arm): { incoming: CarView[]; outgoing: CarView[]; length: number } {
-    return { incoming: this.incoming[arm].cars, outgoing: this.outgoing[arm].cars, length: this.lengths[arm] }
+  /** Called after every frame's step; read the poses with `forEachPose`. */
+  subscribeFrame = (cb: () => void): (() => void) => {
+    this.frameListeners.add(cb)
+    return () => this.frameListeners.delete(cb)
   }
 
-  private step(dt: number): void {
+  forEachPose(cb: (id: number, x: number, y: number, angle: number, braking: boolean) => void): void {
+    for (const v of this.vehicles) cb(v.id, v.x, v.y, v.angle, v.braking)
+  }
+
+  private frame(): void {
+    if (!this.geometry) return
     const snap = this.clock.getSnapshot()
     const t = this.clock.now()
-    // Seeking (or a large jump, e.g. a backgrounded tab resuming) rebuilds the scene from the
-    // current signal state. The clip looping back to 0:00 is not a jump: traffic carries on.
-    const jump = (t - this.lastClipT + this.clock.duration) % this.clock.duration
-    if (snap.seekId !== this.lastSeekId || jump > 3) ARMS.forEach((a) => this.needsReset.add(a))
+    const dur = this.clock.duration
+    if (snap.seekId !== this.lastSeekId) this.needsReset = true
     this.lastSeekId = snap.seekId
-    this.lastClipT = t
 
-    const inputs = this.getInputs()
-    for (const arm of this.needsReset) {
-      if (this.lengths[arm] <= 0) continue
-      this.reset(arm, inputs[arm])
-      this.needsReset.delete(arm)
+    // Clip time since the last step. The clip looping back to 0:00 is not a jump: traffic carries on.
+    let delta = (t - this.simT + dur) % dur
+    if (delta > dur - 1) delta = 0 // float noise just behind the clock
+    if (this.needsReset || delta > MAX_CATCH_UP_S) {
+      this.reset(t)
+      delta = 0
     }
-    if (snap.playing && dt > 0) {
-      for (const arm of ARMS) {
-        if (this.lengths[arm] <= 0) continue
-        this.stepIncoming(arm, inputs[arm], dt)
-        this.stepOutgoing(arm, inputs, dt)
+    const steps = Math.floor(delta / STEP_S)
+    for (let i = 0; i < steps; i++) {
+      this.simT = (this.simT + STEP_S) % dur
+      this.step(this.getInputs(this.simT))
+    }
+    this.updatePoses()
+    if (this.rosterDirty) {
+      this.rosterDirty = false
+      this.roster = this.vehicles.map(({ id, kind, color }) => ({ id, kind, color }))
+      this.rosterListeners.forEach((l) => l())
+    }
+    this.frameListeners.forEach((l) => l())
+  }
+
+  // ---------- Scene ----------
+
+  private reset(t: number): void {
+    this.needsReset = false
+    this.simT = t
+    this.rng = mulberry32(mixSeed(this.seedValue, Math.round(t * 10)))
+    this.vehicles = []
+    this.rosterDirty = true
+    const inputs = this.getInputs(t)
+    for (const arm of ARMS) {
+      const input = inputs[arm]
+      this.spawnIn[arm] = between(this.rng, 0.2, 1)
+      const visible = this.visibleFrom(arm)
+      if (input.signal === 'green') {
+        // Moving traffic, spaced out, plus a few vehicles already through the box.
+        let front = -STOP_OFFSET - between(this.rng, 20, 80)
+        for (let n = 0; n < input.targetCount; n++) {
+          const v = this.newVehicle(arm, front)
+          if (front - v.len < visible) break
+          v.v = v.cruise * 0.85
+          this.vehicles.push(v)
+          front -= v.len + between(this.rng, 70, 150)
+        }
+        for (let n = Math.floor(between(this.rng, 1, 3)); n > 0; n--) {
+          const v = this.newVehicle(arm, 0)
+          v.d = v.route.boxLen + v.len + between(this.rng, 30, v.route.exitLen - OFFSCREEN)
+          v.v = v.cruise
+          v.committed = true
+          const along = (o: Vehicle) => o.d - o.route.boxLen
+          const clash = this.vehicles.some(
+            (o) => o.route.movement.to === v.route.movement.to && Math.abs(along(o) - along(v)) < o.len + v.len + GAP,
+          )
+          if (!clash) {
+            this.vehicles.push(v)
+          }
+        }
+      } else {
+        // A standing queue at the stop line.
+        let front = -STOP_OFFSET
+        for (let n = 0; n < Math.round(input.targetQueue); n++) {
+          const v = this.newVehicle(arm, front)
+          if (front - v.len < visible) break
+          v.braking = true
+          this.vehicles.push(v)
+          front -= v.len + GAP
+        }
       }
     }
-    this.frame++
-    this.listeners.forEach((l) => l())
+    this.updatePoses()
   }
 
-  private newCar(s: number, v: number): SimCar {
-    const id = this.nextId++
-    return { id, s, v, color: COLORS[id % COLORS.length], braking: v === 0, brakeOffFor: 0, opacity: 1 }
+  /** Route distance where an arm's approach comes into view. */
+  private visibleFrom(arm: Arm): number {
+    const route = this.routes[MOVEMENTS.find((m) => m.from === arm)!.id]
+    return -(route.approachLen - OFFSCREEN)
   }
 
-  private capacity(arm: Arm): number {
-    return Math.max(0, Math.floor((this.lengths[arm] - STOP_OFFSET) / (CAR_LEN + GAP)))
-  }
-
-  private reset(arm: Arm, { signal, targetQueue }: ArmInput): void {
-    const len = this.lengths[arm]
-    const lane = this.incoming[arm]
-    lane.cars = []
-    lane.spawnIn = 0.5
-    this.outgoing[arm].cars = []
-    if (signal === 'green') {
-      for (let s = len - 80; s > CAR_LEN; s -= 150 + Math.random() * 80) lane.cars.push(this.newCar(s, V_MAX))
-    } else {
-      const n = Math.min(this.capacity(arm), Math.round(targetQueue))
-      for (let i = 0; i < n; i++) lane.cars.push(this.newCar(len - STOP_OFFSET - i * (CAR_LEN + GAP), 0))
+  private newVehicle(arm: Arm, d: number): Vehicle {
+    const rng = this.rng
+    const { mix, turnShare, speedJitter } = UI_CONFIG.traffic
+    const kind = weighted(rng, mix)
+    const spec = VEHICLES[kind]
+    const options = MOVEMENTS.filter((m) => m.from === arm)
+    const straight = options.find((m) => m.turn === 'straight')
+    const turns = options.filter((m) => m.turn !== 'straight')
+    let movement: Movement
+    if (straight && rng() >= turnShare[arm]) movement = straight
+    else movement = turns[Math.floor(rng() * turns.length)]
+    const color = spec.colors[Math.floor(rng() * spec.colors.length)]
+    const cruise = spec.cruise * between(rng, 1 - speedJitter, 1 + speedJitter)
+    // Slight offset within the 100 px lane; narrow two-wheelers wander more.
+    const lateral = between(rng, -1, 1) * Math.min(14, (100 - spec.width) / 2 - 22)
+    return {
+      id: this.nextId++,
+      kind,
+      color,
+      route: this.routes[movement.id],
+      d,
+      v: 0,
+      cruise,
+      accel: spec.accel,
+      brake: spec.brake,
+      len: spec.len,
+      lateral,
+      committed: false,
+      waitS: 0,
+      braking: false,
+      brakeOffFor: 0,
+      x: 0,
+      y: 0,
+      angle: 0,
+      fx: 0,
+      fy: 0,
+      hx: 1,
+      hy: 0,
     }
   }
 
-  private stepIncoming(arm: Arm, input: ArmInput, dt: number): void {
-    const len = this.lengths[arm]
-    const stopAt = len - STOP_OFFSET
-    const lane = this.incoming[arm]
+  // ---------- Simulation ----------
 
-    lane.cars.forEach((car, i) => {
-      // The nearer of the leader's rear bumper and (if we must stop) the stop line.
-      let limit = Infinity
-      let limitV = V_MAX
-      if (i > 0) {
-        const leader = lane.cars[i - 1]
-        limit = leader.s - CAR_LEN - GAP
-        limitV = leader.v
+  private step(inputs: TrafficInputs): void {
+    const dt = STEP_S
+    const vs = this.vehicles
+    for (const v of vs) {
+      v.route.at(v.d, tmp)
+      v.fx = tmp.x
+      v.fy = tmp.y
+      v.hx = tmp.hx
+      v.hy = tmp.hy
+    }
+
+    // Claims on the box: committed vehicles whose rear has not yet left it.
+    const claimed = vs.filter((v) => v.committed && v.d - v.len < v.route.boxLen)
+    const blocked = (m: Movement) => {
+      const conflicts = this.conflicts[m.id]
+      return claimed.some((c) => conflicts.has(c.route.movement.id))
+    }
+
+    // The front-most uncommitted vehicle on each approach decides whether to go.
+    const heads: Vehicle[] = []
+    for (const arm of ARMS) {
+      let head: Vehicle | undefined
+      for (const v of vs) {
+        if (v.committed || v.route.movement.from !== arm) continue
+        if (!head || v.d > head.d) head = v
       }
-      const beforeLine = car.s <= stopAt + 0.5
-      const mustStop =
-        beforeLine && (input.signal === 'red' || (input.signal === 'yellow' && car.s < stopAt - YELLOW_COMMIT))
-      if (mustStop && stopAt < limit) {
-        limit = stopAt
+      if (!head) continue
+      const toLine = -STOP_OFFSET - head.d
+      if (toLine < -0.5) {
+        // Past the line already (e.g. the light changed under it): it has to clear the box.
+        head.committed = true
+        claimed.push(head)
+        continue
+      }
+      const green = inputs[arm].signal === 'green'
+      head.waitS = green && toLine < 5 && head.v < 3 ? head.waitS + dt : 0
+      heads.push(head)
+    }
+    for (const head of heads) {
+      const toLine = -STOP_OFFSET - head.d
+      const stopDist = (head.v * head.v) / (2 * head.brake)
+      if (toLine > stopDist + CLAIM_AHEAD) continue
+      const { signal } = inputs[head.route.movement.from]
+      const mayGo =
+        signal === 'green' ||
+        (signal === 'yellow' && head.v > 20 && (toLine < YELLOW_COMMIT || stopDist > toLine - 2))
+      // A vehicle kept waiting at a green (e.g. turning across steady oncoming traffic) gets its
+      // turn: conflicting approaches hold back until it has gone. The longest wait goes first.
+      const conflicts = this.conflicts[head.route.movement.id]
+      const yields = heads.some(
+        (h) => h !== head && h.waitS > PRIORITY_WAIT_S && h.waitS > head.waitS && conflicts.has(h.route.movement.id),
+      )
+      if (mayGo && !yields && !blocked(head.route.movement)) {
+        head.committed = true
+        claimed.push(head)
+      }
+    }
+
+    for (const v of vs) {
+      // Nearest obstacle ahead: any vehicle part within FOLLOW_LAT of my path's heading line.
+      let gap = Infinity
+      let gapV = 0
+      for (const o of vs) {
+        if (o === v) continue
+        const dx = o.fx - v.fx
+        const dy = o.fy - v.fy
+        if (dx * dx + dy * dy > FOLLOW_RANGE * FOLLOW_RANGE + o.len * o.len) continue
+        // Sample the other vehicle's footprint from front to rear.
+        const n = Math.max(1, Math.ceil(o.len / 20))
+        for (let k = 0; k <= n; k++) {
+          o.route.at(o.d - (o.len * k) / n, tmp)
+          const rx = tmp.x - v.fx
+          const ry = tmp.y - v.fy
+          const lon = rx * v.hx + ry * v.hy
+          if (lon <= 0.5 || lon >= gap) continue
+          if (Math.abs(rx * v.hy - ry * v.hx) > FOLLOW_LAT) continue
+          gap = lon
+          gapV = Math.max(0, o.v * (o.hx * v.hx + o.hy * v.hy))
+        }
+      }
+      let limit = gap - GAP
+      let limitV = gapV
+      if (!v.committed && v.d <= -STOP_OFFSET + 0.5 && -STOP_OFFSET - v.d < limit) {
+        limit = -STOP_OFFSET - v.d
         limitV = 0
       }
 
-      // Fastest speed that can still slow to the limit's own speed in the remaining gap.
-      const dist = limit - car.s
-      const vTarget =
-        limit === Infinity ? V_MAX : Math.min(V_MAX, Math.sqrt(limitV ** 2 + 2 * BRAKE * Math.max(0, dist - 0.5)))
-      const prev = car.v
-      car.v += Math.min(Math.max(vTarget - car.v, -BRAKE_HARD * dt), ACCEL * dt)
-      car.s = Math.min(car.s + car.v * dt, limit)
+      // Fastest speed that can still slow to the limit's speed in the space left, and to the
+      // turn speed by the time the vehicle reaches the box.
+      let vTarget = v.cruise
+      if (limit < Infinity) vTarget = Math.min(vTarget, Math.sqrt(limitV ** 2 + 2 * v.brake * Math.max(0, limit - 0.5)))
+      const turnV = TURN_SPEED[v.route.movement.turn]
+      if (turnV < Infinity) {
+        if (v.d < 0) vTarget = Math.min(vTarget, Math.sqrt(turnV ** 2 + 2 * v.brake * -v.d))
+        else if (v.d < v.route.boxLen) vTarget = Math.min(vTarget, turnV)
+      }
+      const prev = v.v
+      v.v = Math.max(0, v.v + Math.min(Math.max(vTarget - v.v, -BRAKE_HARD * dt), v.accel * dt))
+      v.d += Math.min(v.v * dt, Math.max(0, limit))
 
-      const braking = beforeLine && ((prev - car.v) / dt > BRAKE_LIGHT_DECEL || car.v < 3)
-      car.brakeOffFor = braking ? 0 : car.brakeOffFor + dt
-      car.braking = braking || (car.braking && car.brakeOffFor < BRAKE_LIGHT_HOLD_S)
-      car.opacity = car.s > len ? Math.max(0, 1 - (car.s - len) / FADE_OUT) : 1
-    })
-    lane.cars = lane.cars.filter((c) => c.s < len + FADE_OUT)
-
-    // Spawn at the far end: steady flow on green, fill up towards the target queue otherwise.
-    lane.spawnIn -= dt
-    const waiting = lane.cars.filter((c) => c.s <= stopAt + 0.5).length
-    const last = lane.cars[lane.cars.length - 1]
-    const roomAtEntry = !last || last.s - CAR_LEN - GAP > CAR_LEN
-    const wanted =
-      input.signal === 'green' ? waiting < this.capacity(arm) : waiting < Math.min(this.capacity(arm), input.targetQueue)
-    if (lane.spawnIn <= 0 && roomAtEntry && wanted) {
-      lane.cars.push(this.newCar(0, V_MAX * 0.8))
-      lane.spawnIn = input.signal === 'green' ? 1.8 + Math.random() * 1.8 : 0.9 + Math.random() * 0.9
+      const braking = v.d < 0 && ((prev - v.v) / dt > BRAKE_LIGHT_DECEL || v.v < 3)
+      v.brakeOffFor = braking ? 0 : v.brakeOffFor + dt
+      v.braking = braking || (v.braking && v.brakeOffFor < BRAKE_LIGHT_HOLD_S)
     }
+
+    const before = vs.length
+    this.vehicles = vs.filter((v) => v.d < v.route.end)
+    if (this.vehicles.length !== before) this.rosterDirty = true
+    for (const arm of ARMS) this.spawn(arm, inputs[arm])
   }
 
-  private stepOutgoing(arm: Arm, inputs: TrafficInputs, dt: number): void {
-    const len = this.lengths[arm]
-    const lane = this.outgoing[arm]
-    for (const car of lane.cars) {
-      car.v = Math.min(V_MAX, car.v + ACCEL * dt)
-      car.s += car.v * dt
-      car.opacity = Math.min(1, car.s / 80)
-      car.braking = false
+  /** New vehicles enter off-screen at the far end of each approach, as many as the data asks for. */
+  private spawn(arm: Arm, input: ArmInput): void {
+    this.spawnIn[arm] -= STEP_S
+    if (this.spawnIn[arm] > 0) return
+    let last: Vehicle | undefined
+    let waiting = 0
+    for (const v of this.vehicles) {
+      if (v.route.movement.from !== arm || v.committed) continue
+      waiting++
+      if (!last || v.d < last.d) last = v
     }
-    lane.cars = lane.cars.filter((c) => c.s < len + CAR_LEN)
+    const target = input.signal === 'green' ? input.targetCount : input.targetQueue
+    if (waiting >= Math.round(target)) return
+    // Room for the longest vehicle behind the last one (checked before drawing any randomness).
+    const entry = -this.routes[MOVEMENTS.find((m) => m.from === arm)!.id].approachLen
+    if (last && last.d - last.len - GAP < entry + MAX_LEN + 20) return
+    const v = this.newVehicle(arm, 0)
+    v.d = entry + v.len
+    v.v = v.cruise * 0.9
+    this.vehicles.push(v)
+    this.rosterDirty = true
+    this.spawnIn[arm] = input.signal === 'green' ? between(this.rng, 1, 2.4) : between(this.rng, 0.6, 1.4)
+  }
 
-    // Occasional cars leave the junction, more often while another arm is discharging.
-    lane.spawnIn -= dt
-    const othersFlowing = ARMS.some((a) => a !== arm && inputs[a].signal === 'green')
-    const last = lane.cars[lane.cars.length - 1]
-    if (lane.spawnIn <= 0 && (!last || last.s > CAR_LEN * 2)) {
-      if (othersFlowing) lane.cars.push(this.newCar(0, V_MAX * 0.7))
-      lane.spawnIn = othersFlowing ? 3 + Math.random() * 5 : 2
+  private updatePoses(): void {
+    const px = (n: number) => Math.round(n * 2) / 2
+    for (const v of this.vehicles) {
+      v.route.at(v.d - v.len / 2, tmp)
+      v.x = px(tmp.x - tmp.hy * v.lateral)
+      v.y = px(tmp.y + tmp.hx * v.lateral)
+      v.angle = Math.round((Math.atan2(tmp.hy, tmp.hx) * 180) / Math.PI * 2) / 2
     }
   }
 }

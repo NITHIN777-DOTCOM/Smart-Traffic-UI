@@ -58,12 +58,14 @@ export class StaticDataSource implements DataSource {
   private readonly listeners = new Set<() => void>()
   private readonly modeListeners = new Set<(m: Mode) => void>()
   private history: ModeChange[] = []
+  private data: Loaded | null = null
 
   constructor(clock: ClipClock, base: string, nodeId: string) {
     this.clock = clock
     this.scope = `static.${nodeId}`
     this.mode = loadMode(this.scope)
     this.loaded = this.load(base)
+    this.loaded.then((l) => (this.data = l), () => {})
     clock.subscribe(() => this.listeners.forEach((l) => l()))
   }
 
@@ -134,6 +136,15 @@ export class StaticDataSource implements DataSource {
     return [...this.history]
   }
 
+  decisionAt(t: number): Decision | null {
+    const tl = this.data?.timelines[this.mode]
+    if (!tl) return null
+    const d = decisionAt(tl.timeline, t)
+    const { point } = seriesAt(tl.series, t)
+    // Counts follow the 5 s series; the segment itself (timing, arms) is unchanged.
+    return point ? { ...d, queue: point.queue, vehicles: point.vehicles } : d
+  }
+
   subscribeDecisions(cb: (d: Decision) => void): () => void {
     let data: Loaded | null = null
     let lastKey = ''
@@ -143,12 +154,11 @@ export class StaticDataSource implements DataSource {
       if (!tl) return
       const t = this.clock.now()
       const d = decisionAt(tl.timeline, t)
-      const { point, index } = seriesAt(tl.series, t)
-      const key = `${this.mode}:${d.t}:${index}`
+      const key = `${this.mode}:${d.t}:${seriesAt(tl.series, t).index}`
       if (key === lastKey) return
       lastKey = key
-      // Counts follow the 5 s series; the segment itself (timing, arms) is unchanged.
-      cb(point ? { ...d, queue: point.queue, vehicles: point.vehicles } : d)
+      const out = this.decisionAt(t)
+      if (out) cb(out)
     }
     this.loaded.then(
       (l) => {

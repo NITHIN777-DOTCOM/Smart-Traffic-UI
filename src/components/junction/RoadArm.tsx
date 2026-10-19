@@ -1,18 +1,10 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { ARM_LABEL } from '../../data/labels'
 import type { Arm, Signal } from '../../data/types'
-import { Car } from './Car'
 import { SignalHead } from './SignalHead'
-import { CAR_LEN, type TrafficEngine } from './traffic'
-
-/** Lane centres sit 50 px from either road edge; cars are 34 px wide. */
-const NEAR = 33
-const FAR = 133
 
 interface Props {
   arm: Arm
   signal: Signal
-  engine: TrafficEngine
   description: string
 }
 
@@ -20,26 +12,17 @@ interface Props {
  * One road arm: sidewalk, two lanes, dashed centre line, stop line and signal
  * head. India keeps left, so the incoming lane is:
  *   west → top lane (cars face right), east → bottom lane (face left),
- *   south → left lane (face up).
+ *   south → left lane (face up). Vehicles are drawn by the shared TrafficLayer on top.
  */
-export function RoadArm({ arm, signal, engine, description }: Props) {
-  const roadRef = useRef<HTMLDivElement>(null)
+export function RoadArm({ arm, signal, description }: Props) {
   const vertical = arm === 'south'
-
-  useEffect(() => {
-    const el = roadRef.current
-    if (!el) return
-    const ro = new ResizeObserver(() => engine.setLength(arm, vertical ? el.clientHeight : el.clientWidth))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [arm, engine, vertical])
 
   const head = (
     <SignalHead signal={signal} vertical={vertical} reversed={arm === 'east'} label={ARM_LABEL[arm]} />
   )
 
   const road = (
-    <div ref={roadRef} className={`road road-${arm}`}>
+    <div className={`road road-${arm}`}>
       <svg className="centre-line" aria-hidden="true">
         {vertical ? (
           <line x1="101" y1="0" x2="101" y2="100%" />
@@ -48,7 +31,6 @@ export function RoadArm({ arm, signal, engine, description }: Props) {
         )}
       </svg>
       <div className={`stop-line stop-${arm}`} />
-      <ArmCars arm={arm} engine={engine} />
       {vertical && <span className="arm-label arm-label-south">SOUTH ARM</span>}
     </div>
   )
@@ -85,34 +67,5 @@ export function RoadArm({ arm, signal, engine, description }: Props) {
         )}
       </div>
     </div>
-  )
-}
-
-/** The only part that re-renders every animation frame. */
-function ArmCars({ arm, engine }: { arm: Arm; engine: TrafficEngine }) {
-  useSyncExternalStore(engine.subscribe, engine.getFrame)
-  const { incoming, outgoing, length: len } = engine.view(arm)
-
-  return (
-    <>
-      {incoming.map((c) => {
-        const p =
-          arm === 'west'
-            ? { facing: 'right' as const, x: c.s - CAR_LEN, y: NEAR }
-            : arm === 'east'
-              ? { facing: 'left' as const, x: len - c.s, y: FAR }
-              : { facing: 'up' as const, x: NEAR, y: len - c.s }
-        return <Car key={c.id} {...p} color={c.color} braking={c.braking} opacity={c.opacity} />
-      })}
-      {outgoing.map((c) => {
-        const p =
-          arm === 'west'
-            ? { facing: 'left' as const, x: len - c.s, y: FAR }
-            : arm === 'east'
-              ? { facing: 'right' as const, x: c.s - CAR_LEN, y: NEAR }
-              : { facing: 'down' as const, x: FAR, y: c.s - CAR_LEN }
-        return <Car key={c.id} {...p} color={c.color} braking={c.braking} opacity={c.opacity} />
-      })}
-    </>
   )
 }

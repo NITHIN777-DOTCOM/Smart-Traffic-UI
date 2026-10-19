@@ -45,7 +45,46 @@ videos/approach_south.mp4
 - A missing file shows a dark "Video feed" placeholder instead of the video.
 - To host the clips elsewhere (CDN, the Pi, …) set `VITE_VIDEO_BASE_URL`, e.g. `VITE_VIDEO_BASE_URL=https://example.com/clips/`.
 
-All three videos, the decision timeline, the car animation, the network map and the dashboard charts follow one shared clip clock (`src/data/clock.ts`); play/pause and the scrub bars drive all of them together. With recorded data the clock takes its length from `run_info.json` (`clipS`).
+All three videos, the decision timeline, the traffic animation, the network map and the dashboard charts follow one shared clip clock (`src/data/clock.ts`); play/pause and the scrub bars drive all of them together. With recorded data the clock takes its length from `run_info.json` (`clipS`).
+
+### Live Junction traffic animation
+
+`src/components/junction/` draws the traffic on **one SVG layer** over the three arms and the
+junction box (`TrafficLayer.tsx`), driven by `traffic.ts`:
+
+- **Vehicles**: car, auto-rickshaw, bike, scooter, city bus (red/cream, no text) and lorry, top
+  view at realistic relative sizes, speeds and acceleration (`vehicles.ts`). Mix weights in
+  `src/config/ui.ts` → `traffic.mix` (car 40, bike 20, scooter 15, auto 12, bus 7, lorry 6).
+  Following distance and stopping use each vehicle's own length.
+- **Movements**: every incoming vehicle picks a movement when it spawns (keep-left T-junction):
+  West straight → East or right → South; East straight → West or left → South; South left → West or
+  right → East. It drives through the box on a Bezier path (tight for left turns, wide for right),
+  rotating along the tangent, into the destination's exit lane and off-screen: one vehicle from
+  start to finish, no fading. Exit lanes only receive vehicles from the junction.
+- **Who may enter the box**: a movement may cross the stop line only while its origin arm is
+  green. The green arms come from the data (each decision's `arms`, from the phase → green-arms
+  mapping in the replay's `topology.phase_green_arms`):
+
+  | Phase (or cycle step) | Green arms | Allowed movements |
+  |---|---|---|
+  | NS-through | South | South left → West, South right → East |
+  | NS-protected | South | South left → West, South right → East |
+  | EW-through | West + East | West straight → East, West right → South, East straight → West, East left → South |
+  | EW-protected | West | West straight → East, West right → South |
+  | Round robin: West / East / South step | that arm | that arm's movements |
+
+  A vehicle also waits at the line while a vehicle already in the box has a path that crosses or
+  merges with its own (in EW-through: West right × East straight, West right × East left). One
+  kept waiting at a green for 3 s gets its turn: conflicting approaches hold back until it goes.
+  On yellow, vehicles close to the line carry on and the rest stop smoothly; on red they queue
+  with brake lights on.
+- **Data vs look**: queue lengths (series `queue`, growing while red) and vehicles in view
+  (series `vehicles`) follow the recorded data. Only the look is random: spawn gaps, cruise speed
+  (±15 %), vehicle type, turn choice and a slight offset within the lane.
+- **Seeded**: randomness comes from mulberry32 (`rng.ts`), seeded from `traffic.seed` (42) mixed
+  with the clip time of each seek, and the simulation steps in fixed 1/60 s increments of clip
+  time, so the same seed gives the same animation. `?seed=N` overrides the seed; `?debug` shows
+  the seed, vehicle count, fps and a "Reshuffle traffic" button.
 
 ## Data layer
 
@@ -58,6 +97,7 @@ interface DataSource {
   getStatus(): Promise<DeviceStatus>
   getModeHistory(): Promise<ModeChange[]>
   subscribeDecisions(cb: (d: Decision) => void): () => void
+  decisionAt?(t: number): Decision | null  // replay sources: the decision at any clip time
   getMetrics(range: 'clip' | 'session'): Promise<Metrics>
   getEvidence(): Promise<Evidence | null>  // recorded-run provenance + results (static source only)
 }
