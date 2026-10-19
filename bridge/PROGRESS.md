@@ -312,3 +312,25 @@ origin (`git push` said up to date).
   over 20 ms. With the three 125 MB videos playing at 2400 px, headless Chrome's software decoder
   holds it at 30 fps *with or without* the traffic layer visible, so the drop is the videos, not
   the animation.
+
+### Part 4: holographic city map + page backgrounds
+
+- `map.json` now lists the river, 5 main roads and the pins; dense streets (jittered, warped
+  lattice, links kept at 84 %, a few diagonals) and 1,500 lights are generated from seeds in the
+  file, so it stays editable without hand-placing hundreds of streets. Thin streets keep 26 units
+  clear of a `T-junction` pin so J1 reads as a T on the east-west road.
+- One renderer, `HoloCityMap` (geometry cached per map object): streets as one path, lights as
+  one path of round dots per colour/size (9 paths), glow as one blurred group.
+- Network page: the city and a "marks" SVG (links, beacon rings, road pulses; its own layer)
+  are tilted; tags, beacons and labels are upright HTML placed at the projected positions of
+  anchor points (measured with getBoundingClientRect, re-measured on resize). The neighbour links
+  run 22 units north of the main road because the road glow hid them on top of it.
+- Backdrop on Control / Live / Dashboard (node layout only; the network page shows just its map).
+  `body` lost its background (the page colour is on `html`) so the fixed z-index −1 layer shows.
+- **Contrast**: measured text-over-backdrop at 1440×900 and 390×844 (text hidden, brightest 5 %
+  of pixels behind each text run). Before the fix: 3.07:1 (dashboard note), 3.6:1 (commit hash
+  line), 3.62:1 ("Show whole clip"). Fix: a dark backing (rgba of --bg, 0.9) right behind the
+  headings/notes that sit on the backdrop. After: minimum 7.28:1 on all three pages, both widths.
+  ("Seek …" scrub labels are visually hidden and excluded.)
+- fps with the backdrop: 1440×900 59.8–59.9; ~40 vehicles (no videos) 60.0 with and without the
+  backdrop (one cold first run read 55.5).

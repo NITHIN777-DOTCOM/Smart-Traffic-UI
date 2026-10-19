@@ -1,0 +1,132 @@
+/* Holographic city (HoloCityMap): shared by the network page and the page backgrounds. */
+
+.holo-city {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.holo-base {
+  fill: #040c08;
+}
+
+.holo-streets {
+  fill: none;
+  stroke: #4fae78;
+  stroke-opacity: 0.45;
+  stroke-width: 0.9;
+  stroke-linecap: round;
+}
+
+.holo-river-edge {
+  fill: none;
+  stroke: #2f8f78;
+  stroke-opacity: 0.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.holo-river {
+  fill: none;
+  stroke: #03140f;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.holo-road-glow {
+  fill: none;
+  stroke: #c8f07a;
+  stroke-opacity: 0.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.holo-road {
+  fill: none;
+  stroke: #eefcc4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.holo-lights {
+  fill: none;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+/* The 3D tilt: the city seen from above at an angle. */
+.holo-tilt {
+  transform: rotateX(50deg) rotateZ(-8deg);
+  transform-origin: 50% 50%;
+}
+
+/* ---------- Page background (Control, Live Junction, Dashboard) ---------- */
+
+.city-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  perspective: 1200px;
+  opacity: 0.48;
+  /* Its own compositor layer: painted once, never repainted by the animated content above. */
+  will-change: transform;
+}
+
+.city-backdrop .holo-tilt {
+  position: absolute;
+  left: -30%;
+  top: -12%;
+  width: 160%;
+  height: 124%;
+  filter: blur(0.6px);
+}
+
+/* Fog: fade the city out at the top and bottom of the viewport. */
+.city-backdrop::before,
+.city-backdrop::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+}
+
+.city-backdrop::before {
+  top: 0;
+  height: 32%;
+  background: linear-gradient(var(--bg) 20%, transparent);
+}
+
+.city-backdrop::after {
+  bottom: 0;
+  height: 30%;
+  background: linear-gradient(transparent, var(--bg) 85%);
+}
+
+/* Text that sits straight on the city background (not on a card) gets a dark backing just
+   behind its own box, so it keeps >= 4.5:1 contrast where a bright road passes under it. */
+.city-backdrop
+  ~ main
+  :is(
+    .page-title > h1,
+    .page-title > p,
+    .dash-title-row > h1,
+    .section-head > h2,
+    .section-head > p,
+    .live-charts-bar > .toggle,
+    .live-charts-hint,
+    .note,
+    .placeholder-note,
+    .junction-controls > .pill:not(.pill-accent)
+  ) {
+  width: fit-content;
+  background: rgba(20, 20, 20, 0.9);
+  box-shadow: 0 0 0 5px rgba(20, 20, 20, 0.9);
+  border-radius: 4px;
+}
+
+.city-backdrop ~ main .junction-controls > .pill:not(.pill-accent) {
+  box-shadow: none;
+}

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom'
+import { CityBackdrop } from './components/city/CityBackdrop'
 import { Header } from './components/Header'
 import { WhyPpoPanel } from './components/WhyPpoPanel'
 import { NodeProvider } from './data/NodeProvider'
@@ -87,6 +88,7 @@ function NodeLayout() {
 
   return (
     <NodeProvider node={node}>
+      <CityBackdrop />
       <Header node={node} />
       <Outlet />
     </NodeProvider>

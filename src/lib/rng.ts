@@ -1,5 +1,5 @@
 /**
- * Seeded randomness for the junction animation: the browser equivalent of Python's
+ * Seeded randomness (junction animation, city map): the browser equivalent of Python's
  * `random.seed()`. Same seed → same sequence → same animation.
  */
 export type Rng = () => number

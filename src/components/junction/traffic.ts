@@ -3,7 +3,7 @@ import type { ClipClock } from '../../data/clock'
 import { ARMS } from '../../data/signals'
 import type { Arm, Signal } from '../../data/types'
 import { buildRoutes, conflictTable, MOVEMENTS, OFFSCREEN, type Geometry, type Movement, type Route } from './movements'
-import { between, mixSeed, mulberry32, weighted, type Rng } from './rng'
+import { between, mixSeed, mulberry32, weighted, type Rng } from '../../lib/rng'
 import { VEHICLES, type VehicleKind } from './vehicles'
 
 /**

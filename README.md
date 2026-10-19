@@ -146,6 +146,25 @@ which neighbour, and the neighbour's arm at the other end). The map, the node ca
 greyed with "Planned — not deployed" and an empty state, never traffic. The links between neighbours
 are labelled "Neighbour data sharing — design only (paper §7), not implemented".
 
+**The city map** (`public/data/map.json`, drawn by `src/components/city/`) is illustrative
+original artwork, not a real map: a "holographic" city with a dark green-black base, dense thin
+streets with irregular blocks, a river, 3–5 glowing main roads and ~1,500 warm city lights. The
+river, main roads and junction pins are listed in the file; the streets and lights are generated
+from the `streets` / `lights` seeds there (same file → same city). J1 sits on the east-west main
+road as a T-junction (thin streets keep clear of it). One renderer (`HoloCityMap`) draws it in
+two places:
+
+- **Network page**: tilted in 3D (`rotateX(50deg) rotateZ(-8deg)`) with fog at the top and bottom,
+  a pulsing amber beacon at J1 with the "Current intersection · J1" tag on a leader line (the tag,
+  a keyboard-focusable link, and the beacon both open J1's Live Junction), grey beacons at J0 and
+  J2 ("Planned — not deployed", same empty-state panel), the dashed "design only (paper §7)"
+  neighbour links and slow light pulses along the main roads (off under reduced motion). At phone
+  width it pans inside its card and starts on J1.
+- **Control, Live Junction and Dashboard**: the same tilted city as one fixed, static layer behind
+  the content (`CityBackdrop`: aria-hidden, no pointer events, opacity 0.48, fog, 0.6 px blur).
+  Cards stay opaque; headings and notes that sit straight on it get a dark backing so text keeps
+  ≥ 4.5:1 contrast.
+
 **Adding a junction** needs a config entry and a data folder, no code:
 
 1. Add the node to `public/data/nodes.json` (`status: "live"`, `dataDir: "nodes/<id>/"`, its

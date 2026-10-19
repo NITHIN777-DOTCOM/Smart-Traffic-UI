@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ClockControls } from '../components/ClockControls'
+import { HoloCityMap } from '../components/city/HoloCityMap'
+import { cityGeometry } from '../components/city/cityGeometry'
+import '../components/city/city.css'
 import { useEvidence, useMode, useNode } from '../data/hooks'
 import { ARM_LABEL, MODE_LABEL } from '../data/labels'
 import { NodeProvider } from '../data/NodeProvider'
 import { networkLinks, nodeTitle, useMapLayout, useNetwork, type MapLayout, type Network, type NodeDef } from '../data/nodes'
 import './network.css'
-
-const pathOf = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(' ')
 
 export function NetworkPage() {
   const { network, error } = useNetwork()
@@ -36,142 +36,173 @@ export function NetworkPage() {
   )
 }
 
-/** GTA-minimap-style illustrative city: dark base, blocks, a park, a lake, roads, and the junction pins. */
+type Anchors = Record<string, { x: number; y: number }>
+
+/** Neighbour links run beside the main road (map units north of it), so the road glow doesn't hide them. */
+const LINK_LIFT = 22
+/** Where the "Current intersection" tag sits relative to its beacon (px, upright overlay). */
+const TAG_DX = 150
+const TAG_DY = 112
+
+/**
+ * The holographic city tilted in 3D, with the junction beacons on it. The map and the marks
+ * on the ground (links, beacon rings, road pulses) are tilted; the tags and buttons stay upright,
+ * placed where the browser projects their anchor points (measured, so they follow any layout).
+ */
 function CityMap({ network, map, onPlanned }: { network: Network; map: MapLayout; onPlanned: (n: NodeDef) => void }) {
   const [x0, y0, w, h] = map.viewBox
+  const geo = cityGeometry(map)
   const pin = new Map(map.pins.map((p) => [p.node, p]))
   const links = networkLinks(network).filter((l) => pin.has(l.a.id) && pin.has(l.b.id))
   const box = useRef<HTMLElement>(null)
-  const home = pin.get(network.defaultNode)
+  const stage = useRef<HTMLDivElement>(null)
+  const [anchors, setAnchors] = useState<Anchors>({})
+  const panned = useRef(false)
+
+  useEffect(() => {
+    const el = stage.current
+    if (!el) return
+    const measure = () => {
+      const s = el.getBoundingClientRect()
+      const out: Anchors = {}
+      el.querySelectorAll<SVGElement>('[data-anchor]').forEach((a) => {
+        const r = a.getBoundingClientRect()
+        out[a.dataset.anchor!] = { x: r.left + r.width / 2 - s.left, y: r.top + r.height / 2 - s.top }
+      })
+      setAnchors(out)
+    }
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [map, network])
 
   // When the map pans (phones), start with the current intersection in view.
+  const home = anchors[network.defaultNode]
   useEffect(() => {
     const el = box.current
-    if (!el || !home || el.scrollWidth <= el.clientWidth) return
-    el.scrollLeft = Math.max(0, ((home.x - x0) / w) * el.scrollWidth - el.clientWidth / 2)
-  }, [home, x0, w])
+    if (!el || !home || panned.current || el.scrollWidth <= el.clientWidth) return
+    panned.current = true
+    // Centre between the beacon and its tag (which sits up and to the left of it).
+    el.scrollLeft = Math.max(0, home.x - TAG_DX / 2 - el.clientWidth / 2)
+  }, [home])
+
+  const liveNode = network.nodes.find((n) => n.id === network.defaultNode && n.status === 'live' && n.dataDir)
 
   return (
-    <section ref={box} className="card network-map city-map" aria-label={`${network.name}: ${map.label}`}>
+    <section ref={box} className="card network-map holo-map" aria-label={`${network.name}: ${map.label}`}>
       <p className="muted map-hint">Swipe sideways to pan the map; the junctions are also listed below.</p>
-      <svg viewBox={`${x0} ${y0} ${w} ${h}`} role="group" aria-label={`${map.label} of the junction network`}>
-        <rect x={x0} y={y0} width={w} height={h} className="city-base" />
-        {map.blocks.map(([x, y, bw, bh], i) => (
-          <rect key={i} x={x} y={y} width={bw} height={bh} rx={6} className={`city-block${i % 3 === 1 ? ' alt' : ''}`} />
-        ))}
-        {map.parks.map((p) => (
-          <path key={p.id} d={p.path} className="city-park" />
-        ))}
-        {map.water.map((p) => (
-          <path key={p.id} d={p.path} className="city-water" />
-        ))}
-        {map.roads.map((r, i) => (
-          <path key={i} d={pathOf(r.points)} className={`city-road ${r.class}`} strokeWidth={r.width} />
-        ))}
-        {map.roads
-          .filter((r) => r.class === 'arterial')
-          .map((r, i) => (
-            <path key={`c${i}`} d={pathOf(r.points)} className="city-centreline" />
-          ))}
-        {links.map((l) => {
-          const a = pin.get(l.a.id)!
-          const b = pin.get(l.b.id)!
-          return (
-            <g key={`${l.a.id}-${l.b.id}`} className="net-link">
-              <title>{network.links.label}</title>
-              <line x1={a.x} y1={a.y - 26} x2={b.x} y2={b.y - 26} className="city-link" />
-              <line x1={a.x} y1={a.y - 26} x2={b.x} y2={b.y - 26} className="net-pulse" />
-              <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 + 42} textAnchor="middle" className="city-link-label">
-                <tspan x={(a.x + b.x) / 2}>Neighbour data sharing — design only</tspan>
-                <tspan x={(a.x + b.x) / 2} dy="16">
-                  (paper §7), not implemented
-                </tspan>
-              </text>
-            </g>
-          )
-        })}
+      <div ref={stage} className="holo-stage">
+        <div className="holo-tilt">
+          <HoloCityMap map={map} />
+          <svg className="holo-marks" viewBox={`${x0} ${y0} ${w} ${h}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            {geo.mainRoads.map((r, i) => (
+              <path key={r.id} d={r.d} className="holo-pulse" style={{ animationDelay: `${-i * 2.3}s` }} />
+            ))}
+            {links.map((l) => {
+              const a = pin.get(l.a.id)!
+              const b = pin.get(l.b.id)!
+              return (
+                <g key={`${l.a.id}-${l.b.id}`}>
+                  <line x1={a.x} y1={a.y - LINK_LIFT} x2={b.x} y2={b.y - LINK_LIFT} className="holo-link" />
+                  <circle cx={(a.x + b.x) / 2} cy={(a.y + b.y) / 2 - LINK_LIFT} r={1} className="holo-anchor" data-anchor={`${l.a.id}-${l.b.id}`} />
+                </g>
+              )
+            })}
+            {map.pins.map((p) => {
+              const live = p.node === liveNode?.id
+              return (
+                <g key={p.node} className={live ? 'beacon-ground live' : 'beacon-ground'}>
+                  {live && <circle cx={p.x} cy={p.y} r={16} className="beacon-ring" />}
+                  {live && <circle cx={p.x} cy={p.y} r={16} className="beacon-ring late" />}
+                  <circle cx={p.x} cy={p.y} r={live ? 9 : 6} className="beacon-base" />
+                  <circle cx={p.x} cy={p.y} r={1} className="holo-anchor" data-anchor={p.node} />
+                </g>
+              )
+            })}
+          </svg>
+        </div>
+
+        <svg className="holo-leaders" aria-hidden="true">
+          {home && liveNode && <line x1={home.x - TAG_DX} y1={home.y - TAG_DY} x2={home.x} y2={home.y - 6} className="holo-leader" />}
+        </svg>
+
         {network.nodes.map((n) => {
-          const p = pin.get(n.id)
-          if (!p) return null
-          return n.status === 'live' && n.dataDir ? (
-            <NodeProvider key={n.id} node={n}>
-              <LivePin x={p.x} y={p.y} />
-            </NodeProvider>
-          ) : (
-            <PlannedPin key={n.id} node={n} x={p.x} y={p.y} onOpen={() => onPlanned(n)} />
+          const a = anchors[n.id]
+          if (!a) return null
+          if (n.id === liveNode?.id) {
+            return (
+              <NodeProvider key={n.id} node={n}>
+                <LiveBeacon x={a.x} y={a.y} />
+              </NodeProvider>
+            )
+          }
+          return <PlannedBeacon key={n.id} node={n} x={a.x} y={a.y} onOpen={() => onPlanned(n)} />
+        })}
+
+        {links.map((l) => {
+          const a = anchors[`${l.a.id}-${l.b.id}`]
+          return (
+            a && (
+              <p key={`${l.a.id}-${l.b.id}`} className="holo-link-label" style={{ left: a.x, top: a.y - 54 }} title={network.links.label}>
+                Neighbour data sharing — design only (paper §7), not implemented
+              </p>
+            )
           )
         })}
-        {map.compass && (
-          <g className="city-compass" aria-hidden="true">
-            <circle cx={map.compass.x} cy={map.compass.y} r={22} />
-            <path d={`M${map.compass.x} ${map.compass.y - 15} l6 18 -6 -4 -6 4 Z`} />
-            <text x={map.compass.x} y={map.compass.y + 17} textAnchor="middle">
-              N
-            </text>
-          </g>
-        )}
-        <text x={x0 + 16} y={y0 + h - 16} className="city-label">
-          {map.label}
-        </text>
-      </svg>
+
+        <span className="holo-map-label">{map.label}</span>
+      </div>
     </section>
   )
 }
 
-/** The live junction: a pulsing pin; clicking it opens its Live Junction page. */
-function LivePin({ x, y }: { x: number; y: number }) {
+/**
+ * The live junction: a large pulsing amber beacon and the "Current intersection" tag on a
+ * leader line. The tag is the keyboard path in; the beacon is a mouse shortcut to the same page.
+ */
+function LiveBeacon({ x, y }: { x: number; y: number }) {
   const { node } = useNode()
   const { mode } = useMode()
   const { data: evidence } = useEvidence()
   const status = `${mode ? MODE_LABEL[mode] : 'Loading…'}${evidence ? ' · recorded replay' : ''}`
+  const to = `/node/${node.id}/live`
   return (
-    <Link
-      to={`/node/${node.id}/live`}
-      className="net-node-link city-pin live"
-      aria-label={`Current intersection ${node.id}, ${node.name}: ${status}. Open Live Junction.`}
-    >
-      <circle cx={x} cy={y} r={44} className="net-focus" />
-      <circle cx={x} cy={y} r={12} className="pin-pulse" />
-      <circle cx={x} cy={y} r={12} className="pin-pulse late" />
-      <circle cx={x} cy={y} r={10} className="pin-dot" />
-      <g transform={`translate(${x} ${y - 52})`}>
-        <rect x={-118} y={-30} width={236} height={46} rx={10} className="pin-tag" />
-        <text y={-11} textAnchor="middle" className="pin-title">
-          Current intersection · {node.id}
-        </text>
-        <text y={7} textAnchor="middle" className="pin-sub">
-          {status}
-        </text>
-      </g>
-    </Link>
+    <>
+      <Link to={to} className="beacon live" style={{ left: x, top: y }} tabIndex={-1} aria-hidden="true">
+        <span className="beacon-halo" />
+        <span className="beacon-halo late" />
+        <span className="beacon-core" />
+      </Link>
+      <Link
+        to={to}
+        className="holo-tag"
+        style={{ left: x - TAG_DX, top: y - TAG_DY }}
+        aria-label={`Current intersection ${node.id}, ${node.name}: ${status}. Open Live Junction.`}
+      >
+        <span className="holo-tag-title">Current intersection · {node.id}</span>
+        <span className="holo-tag-sub">{status}</span>
+      </Link>
+    </>
   )
 }
 
-function PlannedPin({ node, x, y, onOpen }: { node: NodeDef; x: number; y: number; onOpen: () => void }) {
-  const onKey = (e: KeyboardEvent<SVGGElement>) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault()
-      onOpen()
-    }
-  }
+function PlannedBeacon({ node, x, y, onOpen }: { node: NodeDef; x: number; y: number; onOpen: () => void }) {
   return (
-    <g
-      role="button"
-      tabIndex={0}
-      className="net-planned city-pin"
-      aria-label={`${nodeTitle(node)}: planned, not deployed. Show details.`}
-      onClick={onOpen}
-      onKeyDown={onKey}
-    >
-      <circle cx={x} cy={y} r={30} className="net-focus" />
-      <circle cx={x} cy={y} r={9} className="pin-planned" />
-      <text x={x} y={y + 34} textAnchor="middle" className="pin-planned-id">
-        {node.id}
-      </text>
-      <text x={x} y={y + 52} textAnchor="middle" className="pin-planned-label">
-        Planned — not deployed
-      </text>
-    </g>
+    <>
+      <span className="beacon planned" style={{ left: x, top: y }} onClick={onOpen} aria-hidden="true">
+        <span className="beacon-core" />
+      </span>
+      <button
+        type="button"
+        className="holo-planned"
+        style={{ left: x, top: y + 16 }}
+        aria-label={`${nodeTitle(node)}: planned, not deployed. Show details.`}
+        onClick={onOpen}
+      >
+        <span className="holo-planned-id">{node.id}</span>
+        <span>Planned — not deployed</span>
+      </button>
+    </>
   )
 }
 

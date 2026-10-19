@@ -1,34 +1,23 @@
 {
- "about": "Illustrative city map for the network page (not a real map: no tiles, no place names). Coordinates are SVG units inside viewBox. pins tie nodes.json ids to junctions on this map; links between neighbours (nodes.json) are drawn between their pins. Edit freely: the page draws whatever is here.",
+ "about": "Illustrative 'holographic' city for the network page and the page backgrounds (original artwork, not a real map: no tiles, no place names). Coordinates are SVG units inside viewBox. The river and main roads are drawn as given; the dense streets and city lights are generated from the seeds below (change a seed, spacing or count to get a different city). pins tie nodes.json ids to junctions; links between neighbours are drawn between their pins.",
  "label": "Illustrative map",
  "viewBox": [0, 0, 1200, 700],
- "water": [
-  { "id": "lake", "path": "M248 196 C 300 158, 402 160, 470 178 C 540 196, 566 236, 548 270 C 528 306, 452 318, 372 312 C 290 306, 230 292, 220 254 C 212 226, 222 210, 248 196 Z" }
+ "river": {
+  "width": 30,
+  "points": [[-20, 120], [90, 150], [190, 214], [270, 236], [360, 226], [450, 196], [540, 178], [640, 190], [740, 168], [830, 120], [920, 98], [1040, 112], [1220, 84]]
+ },
+ "mainRoads": [
+  { "id": "east-west", "width": 3, "points": [[-20, 352], [160, 346], [340, 342], [600, 340], [820, 340], [1000, 344], [1220, 352]] },
+  { "id": "south-spur", "width": 2.6, "points": [[600, 340], [602, 450], [596, 560], [604, 720]] },
+  { "id": "north-diagonal", "width": 2.4, "points": [[180, 346], [236, 250], [300, 140], [352, 40], [372, -20]] },
+  { "id": "ring", "width": 2.2, "points": [[1000, 344], [1032, 452], [1060, 560], [1090, 720]] },
+  { "id": "north-east", "width": 2.2, "points": [[820, 340], [858, 250], [930, 150], [980, 60], [1010, -20]] }
  ],
- "parks": [
-  { "id": "park", "path": "M648 384 L 950 384 Q 962 384 962 396 L 962 534 Q 962 546 950 546 L 700 546 C 664 546, 640 520, 640 490 L 640 392 Q 640 384 648 384 Z" }
- ],
- "blocks": [
-  [12, 12, 156, 116], [194, 12, 194, 116], [408, 12, 182, 116], [612, 12, 178, 116], [812, 12, 178, 116], [1012, 12, 176, 116],
-  [12, 152, 156, 174], [580, 152, 210, 174], [812, 152, 178, 174], [1012, 152, 176, 174],
-  [12, 356, 156, 212], [194, 356, 178, 212], [390, 356, 200, 212], [1012, 356, 176, 212],
-  [12, 592, 156, 96], [194, 592, 178, 96], [390, 592, 200, 96], [612, 592, 178, 96], [812, 592, 178, 96], [1012, 592, 176, 96]
- ],
- "roads": [
-  { "class": "street", "width": 12, "points": [[0, 140], [1200, 140]] },
-  { "class": "street", "width": 12, "points": [[0, 580], [1200, 580]] },
-  { "class": "street", "width": 14, "points": [[180, 0], [180, 700]] },
-  { "class": "street", "width": 14, "points": [[1000, 0], [1000, 700]] },
-  { "class": "lane", "width": 9, "points": [[380, 340], [380, 580]] },
-  { "class": "lane", "width": 9, "points": [[800, 140], [800, 340]] },
-  { "class": "lane", "width": 9, "points": [[600, 580], [600, 700]] },
-  { "class": "street", "width": 14, "points": [[600, 340], [600, 580]] },
-  { "class": "arterial", "width": 30, "points": [[0, 340], [1200, 340]] }
- ],
+ "streets": { "seed": 7, "spacing": 19, "jitter": 0.36, "warp": 14, "keep": 0.84, "diagonal": 0.05 },
+ "lights": { "seed": 11, "count": 1500 },
  "pins": [
-  { "node": "J0", "x": 180, "y": 340 },
+  { "node": "J0", "x": 180, "y": 346 },
   { "node": "J1", "x": 600, "y": 340, "shape": "T-junction" },
-  { "node": "J2", "x": 1000, "y": 340 }
- ],
- "compass": { "x": 1150, "y": 48 }
+  { "node": "J2", "x": 1000, "y": 344 }
+ ]
 }

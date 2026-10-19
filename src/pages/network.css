@@ -7,220 +7,284 @@
   overflow: hidden;
 }
 
-.network-map svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
+/* ---------- Holographic city map (tilted in 3D) ---------- */
 
-/* ---------- Illustrative city map (GTA-minimap style) ---------- */
-
-.city-map {
+.holo-map {
   padding: 0;
+  overflow: hidden;
+  background: #040c08;
 }
 
-.city-base {
-  fill: #0f1216;
+.holo-stage {
+  position: relative;
+  height: clamp(440px, 50vw, 620px);
+  overflow: hidden;
+  perspective: 1300px;
+  border-radius: inherit;
 }
 
-.city-block {
-  fill: #1b1f25;
+.holo-stage .holo-tilt {
+  position: absolute;
+  left: -4%;
+  top: -34%;
+  width: 108%;
+  height: 162%;
 }
 
-.city-block.alt {
-  fill: #1f242b;
+.holo-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  /* Its own layer: the pulses repaint here, never the city underneath. */
+  will-change: transform;
 }
 
-.city-park {
-  fill: #183326;
-  stroke: #21452f;
-  stroke-width: 2;
+/* Fog at the far (top) and near (bottom) edges. */
+.holo-stage::before,
+.holo-stage::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
 }
 
-.city-water {
-  fill: #13304a;
-  stroke: #1d4566;
-  stroke-width: 3;
+.holo-stage::before {
+  top: 0;
+  height: 34%;
+  background: linear-gradient(#040c08 15%, transparent);
 }
 
-.city-road {
+.holo-stage::after {
+  bottom: 0;
+  height: 22%;
+  background: linear-gradient(transparent, #040c08 90%);
+}
+
+.holo-pulse {
   fill: none;
-  stroke-linecap: square;
-}
-
-.city-road.arterial {
-  stroke: #4a4f58;
-}
-
-.city-road.street {
-  stroke: #353a42;
-}
-
-.city-road.lane {
-  stroke: #2c3037;
-}
-
-.city-centreline {
-  fill: none;
-  stroke: #6b6f76;
-  stroke-width: 1.5;
-  stroke-dasharray: 10 12;
-}
-
-/* Neighbour links: dashed, design only. */
-.city-link {
-  stroke: var(--accent-light);
-  stroke-width: 2;
-  stroke-dasharray: 6 6;
-  opacity: 0.55;
-}
-
-.net-pulse {
-  stroke: var(--accent-light);
+  stroke: #f6ffd8;
   stroke-width: 3;
   stroke-linecap: round;
-  stroke-dasharray: 2 46;
-  opacity: 0.7;
-  animation: net-pulse 2.4s linear infinite;
+  stroke-dasharray: 10 420;
+  opacity: 0.8;
+  animation: holo-pulse 9s linear infinite;
 }
 
-@keyframes net-pulse {
+@keyframes holo-pulse {
   to {
-    stroke-dashoffset: -48;
+    stroke-dashoffset: -430;
   }
 }
 
-.city-link-label {
-  fill: var(--muted);
-  font-size: 13px;
-}
-
-.city-label {
-  fill: var(--muted);
-  font-size: 14px;
-  letter-spacing: 0.5px;
-}
-
-.city-compass circle {
-  fill: rgba(15, 18, 22, 0.8);
-  stroke: var(--border);
-}
-
-.city-compass path {
-  fill: var(--accent);
-}
-
-.city-compass text {
-  fill: var(--muted);
-  font-size: 9px;
-}
-
-/* ---------- Pins ---------- */
-
-.net-node-link,
-.net-planned {
-  cursor: pointer;
-}
-
-.net-node-link:focus,
-.net-planned:focus {
-  outline: none;
-}
-
-.net-focus {
-  fill: transparent;
-  stroke: transparent;
-  stroke-width: 3;
-}
-
-.net-node-link:hover .net-focus,
-.net-planned:hover .net-focus {
-  stroke: var(--border);
-}
-
-.net-node-link:focus-visible .net-focus,
-.net-planned:focus-visible .net-focus {
-  stroke: var(--accent-light);
-}
-
-.pin-dot {
-  fill: var(--accent);
-  stroke: #ffffff;
-  stroke-width: 3;
-}
-
-/* Two staggered rings expanding from the live pin. */
-.pin-pulse {
-  fill: none;
+.holo-link {
   stroke: var(--accent-light);
   stroke-width: 2;
+  stroke-dasharray: 7 7;
+  opacity: 0.75;
+}
+
+.holo-anchor {
+  fill: transparent;
+}
+
+.beacon-base {
+  fill: #6b6f76;
+  opacity: 0.8;
+}
+
+.beacon-ground.live .beacon-base {
+  fill: #ffb547;
+  opacity: 1;
+}
+
+/* Rings spreading over the ground around J1 (ellipses, because the ground is tilted). */
+.beacon-ring {
+  fill: none;
+  stroke: #ffb547;
+  stroke-width: 2.5;
   transform-box: fill-box;
   transform-origin: center;
-  animation: pin-pulse 2s ease-out infinite;
+  animation: beacon-ring 2.4s ease-out infinite;
 }
 
-.pin-pulse.late {
-  animation-delay: 1s;
+.beacon-ring.late {
+  animation-delay: 1.2s;
 }
 
-@keyframes pin-pulse {
+@keyframes beacon-ring {
   from {
     transform: scale(1);
     opacity: 0.9;
   }
   to {
-    transform: scale(3.2);
+    transform: scale(4.5);
     opacity: 0;
   }
 }
 
-.pin-tag {
-  fill: rgba(15, 18, 22, 0.88);
-  stroke: var(--accent);
-  stroke-width: 1.5;
+/* Upright overlay: beacons, tags and labels sit where their ground anchors project to. */
+.holo-leaders {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
 }
 
-.pin-title {
-  fill: var(--text);
+.holo-leader {
+  stroke: #ffcf85;
+  stroke-width: 1;
+  opacity: 0.85;
+}
+
+.beacon {
+  position: absolute;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  cursor: pointer;
+}
+
+.beacon-core,
+.beacon-halo {
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.beacon.live .beacon-core {
+  width: 22px;
+  height: 22px;
+  background: #ffb547;
+  border: 3px solid #fff3dc;
+  box-shadow:
+    0 0 18px 6px rgba(255, 181, 71, 0.75),
+    0 0 46px 14px rgba(255, 181, 71, 0.35);
+}
+
+.beacon-halo {
+  width: 22px;
+  height: 22px;
+  border: 2px solid #ffb547;
+  animation: beacon-halo 2s ease-out infinite;
+}
+
+.beacon-halo.late {
+  animation-delay: 1s;
+}
+
+@keyframes beacon-halo {
+  from {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.95;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(3.4);
+    opacity: 0;
+  }
+}
+
+.beacon.planned .beacon-core {
+  width: 14px;
+  height: 14px;
+  background: #3a3f47;
+  border: 2px dashed var(--muted);
+}
+
+.holo-tag {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid #ffb547;
+  background: rgba(8, 14, 10, 0.92);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.holo-tag:hover {
+  background: rgba(24, 30, 20, 0.95);
+}
+
+.holo-tag-title {
   font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.holo-tag-sub {
+  font-size: 12px;
+  color: #ffd79c;
+}
+
+.holo-planned {
+  position: absolute;
+  z-index: 3;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 8px;
+  border: 1px dashed transparent;
+  border-radius: 8px;
+  background: rgba(8, 14, 10, 0.78);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.holo-planned:hover {
+  border-color: var(--muted);
+}
+
+.holo-planned-id {
+  font-size: 14px;
   font-weight: 600;
 }
 
-.pin-sub {
-  fill: var(--accent-light);
+.holo-link-label {
+  position: absolute;
+  z-index: 2;
+  transform: translateX(-50%);
+  max-width: 220px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(8, 14, 10, 0.78);
+  color: var(--muted);
   font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
 }
 
-.pin-planned {
-  fill: #3a3f47;
-  stroke: var(--muted);
-  stroke-width: 2;
-  stroke-dasharray: 3 3;
-}
-
-.net-planned:hover .pin-planned,
-.net-planned:focus-visible .pin-planned {
-  stroke: var(--accent-light);
-}
-
-.pin-planned-id {
-  fill: var(--muted);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.pin-planned-label {
-  fill: var(--muted);
-  font-size: 12px;
+.holo-map-label {
+  position: absolute;
+  z-index: 2;
+  left: 16px;
+  bottom: 14px;
+  color: var(--muted);
+  font-size: 14px;
+  letter-spacing: 0.5px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .net-pulse,
-  .pin-pulse {
-    animation: none;
+  .holo-pulse {
+    display: none;
   }
 
-  .pin-pulse {
+  .beacon-ring,
+  .beacon-halo {
+    animation: none;
     opacity: 0.5;
   }
 }
@@ -305,8 +369,9 @@
     overscroll-behavior-x: contain;
   }
 
-  .network-map svg {
+  .holo-stage {
     min-width: 760px;
+    height: 460px;
   }
 
   .map-hint {
@@ -318,6 +383,6 @@
   }
 }
 
-.city-map .map-hint {
+.holo-map .map-hint {
   margin: 10px 12px 0;
 }

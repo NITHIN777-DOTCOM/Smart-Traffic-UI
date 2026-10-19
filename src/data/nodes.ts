@@ -98,17 +98,21 @@ export function nodeTitle(n: NodeDef): string {
   return n.name && n.name !== n.id ? `${n.id} · ${n.name}` : n.id
 }
 
-/** public/data/map.json: the illustrative city map the network page draws. */
+/** public/data/map.json: the illustrative "holographic" city drawn on the network page and behind the node pages. */
 export interface MapLayout {
   label: string
   viewBox: [number, number, number, number]
-  water: { id: string; path: string }[]
-  parks: { id: string; path: string }[]
-  /** [x, y, width, height] */
-  blocks: [number, number, number, number][]
-  roads: { class: 'arterial' | 'street' | 'lane'; width: number; points: [number, number][] }[]
+  river: { width: number; points: [number, number][] }
+  /** The 3–5 glowing main roads. */
+  mainRoads: { id: string; width: number; points: [number, number][] }[]
+  /**
+   * Dense street fabric, generated: a jittered, warped lattice (`spacing` units apart) whose links
+   * are kept with probability `keep`, plus occasional diagonals, so the blocks are irregular.
+   */
+  streets: { seed: number; spacing: number; jitter: number; warp: number; keep: number; diagonal: number }
+  /** Warm city-light dots scattered along the streets. */
+  lights: { seed: number; count: number }
   pins: { node: string; x: number; y: number; shape?: string }[]
-  compass?: { x: number; y: number }
 }
 
 let mapCached: Promise<MapLayout> | null = null
