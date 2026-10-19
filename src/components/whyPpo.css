@@ -9,13 +9,13 @@
 }
 
 .why-panel {
-  width: 360px;
+  width: 300px;
   max-height: calc(100vh - 48px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px 18px 12px;
+  padding: 14px 16px 12px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--card) 86%, transparent);
@@ -60,7 +60,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-height: 384px;
+  min-height: 404px;
 }
 
 .why-slide h3 {
@@ -263,6 +263,23 @@
 /* Pages can scroll their last content out from under the open panel. */
 html.why-open .page {
   padding-bottom: calc(var(--why-h, 420px) + 40px);
+}
+
+/* Wide screens: keep a right-hand gutter for the open panel, so it never covers a card or a
+   number (panel 300 px + 24 px from the edge + 16 px gap, less the page's own side margin). */
+@media (min-width: 1200px) {
+  html.why-open:not(.why-live) .page {
+    padding-right: max(32px, calc(340px - (100vw - 1360px) / 2));
+  }
+}
+
+/* Live Junction: the pill sits in the page's top margin, right-aligned with the content, and
+   scrolls away with the page, so it never covers a feed, a signal head or the junction. */
+html.why-live .why-pill {
+  position: absolute;
+  top: var(--why-pill-top, 84px);
+  bottom: auto;
+  right: max(24px, calc((100vw - 1360px) / 2 + 32px));
 }
 
 /* Phones: a bottom sheet. */

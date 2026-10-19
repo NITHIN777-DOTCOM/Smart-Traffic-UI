@@ -334,3 +334,18 @@ origin (`git push` said up to date).
   ("Seek …" scrub labels are visually hidden and excluded.)
 - fps with the backdrop: 1440×900 59.8–59.9; ~40 vehicles (no videos) 60.0 with and without the
   backdrop (one cold first run read 55.5).
+
+### Part 5: "Why PPO?" panel overlap
+
+- Live Junction: starts collapsed (a click there opens it, but is not saved, and the other pages
+  keep their own remembered state). Its pill is `position: absolute` just under the header,
+  right-aligned with the content, so it scrolls away instead of floating over the feeds; at
+  390 px it sits beside the "Live Junction" heading.
+- Elsewhere: 300 px wide (charts redrawn for that width: label column 70, value column 110,
+  so nothing is clipped; slide min-height 404 px = the tallest slide, so it does not jump).
+- **Added beyond the brief**: from 1200 px up, an open panel reserves a right-hand gutter
+  (`padding-right` on `.page`), because at 1440×900 a 300 px panel still covered "Longest red
+  117 s" on the dashboard and the Round robin card on Control. Bottom space stays as before.
+- Fixed on the way: `.assumed-pill` never wrapped (`.pill`'s `nowrap` came later in the CSS);
+  in the narrower Round robin card it overflowed. Now `.pill.assumed-pill`.
+- The backdrop text backing no longer applies inside cards (`:not(.card *)`).

@@ -128,7 +128,10 @@ Every option's one-line description comes from the data: the PPO and LQF interva
 ### "Why PPO?" panel
 
 A floating explainer (`src/components/WhyPpoPanel.tsx`), rendered once outside the routes so it
-stays put while pages change: bottom-right on desktop, a bottom sheet on phones. Four slides
+stays put while pages change: bottom-right on desktop (300 px wide; from 1200 px up the pages
+keep a right-hand gutter for it, so it covers no card or number), a bottom sheet on phones. On Live
+Junction it starts collapsed, and its pill sits in the page's top margin and scrolls away, so it
+never covers a camera feed, a signal head or the junction. Four slides
 (throughput, stranded vehicles, switching, bottom line) with prev/next, dots and arrow keys; it is
 open while PPO is selected and collapses to a "Why PPO?" pill in LQF and round-robin modes (the
 open/closed choice is remembered). Every number and sentence comes from

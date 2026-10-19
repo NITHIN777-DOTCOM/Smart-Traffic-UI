@@ -204,10 +204,11 @@ a.brand {
 }
 
 /* Marks the round-robin cycle as an assumption (no signal is visible in the footage). */
-.assumed-pill {
+.pill.assumed-pill {
   border-style: dashed;
   color: var(--muted);
   white-space: normal;
+  max-width: 100%;
 }
 
 /* ---------- Page scaffolding ---------- */

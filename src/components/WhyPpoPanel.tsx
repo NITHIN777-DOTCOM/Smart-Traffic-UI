@@ -47,9 +47,13 @@ export function WhyPpoPanel() {
 function WhyPpoFloat() {
   const { data: ev } = useEvidence()
   const { mode } = useMode()
+  // Live Junction is full of camera feeds, signal heads and the junction itself: the panel starts
+  // collapsed there, and its pill sits in the page's top margin instead of floating over them.
+  const onLive = useMatch('/node/:id/live') !== null
+  const where = `${mode}:${onLive ? 'live' : 'page'}`
   const [saved, setSaved] = useState(loadOpen)
   // A click overrides the automatic state for the mode it was made in.
-  const [override, setOverride] = useState<{ mode: string | null; open: boolean } | null>(null)
+  const [override, setOverride] = useState<{ where: string; open: boolean } | null>(null)
   const [slide, setSlide] = useState(0)
   const panel = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -57,12 +61,12 @@ function WhyPpoFloat() {
   const focusAfter = useRef<'panel' | 'pill' | null>(null)
 
   const why = ev?.simulation.whyPpo
-  const auto = mode === 'ppo' ? saved : false // LQF / round robin: collapsed to the pill
-  const open = override && override.mode === mode ? override.open : auto
+  const auto = mode === 'ppo' && !onLive ? saved : false // LQF / round robin / Live Junction: collapsed to the pill
+  const open = override && override.where === where ? override.open : auto
 
   const toggle = (next: boolean) => {
-    setOverride({ mode, open: next })
-    if (mode === 'ppo') {
+    setOverride({ where, open: next })
+    if (mode === 'ppo' && !onLive) {
       saveOpen(next)
       setSaved(next)
     }
@@ -74,6 +78,20 @@ function WhyPpoFloat() {
     if (focusAfter.current === 'pill') pill.current?.focus()
     focusAfter.current = null
   }, [open])
+
+  // On Live Junction the pill is placed just under the header (and scrolls with the page).
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('why-live', onLive)
+    const header = document.querySelector<HTMLElement>('.app-header')
+    if (!onLive || !header) return
+    const ro = new ResizeObserver(() => root.style.setProperty('--why-pill-top', `${header.offsetHeight + 10}px`))
+    ro.observe(header)
+    return () => {
+      ro.disconnect()
+      root.classList.remove('why-live')
+    }
+  }, [onLive])
 
   // Let pages scroll their last content out from under the open panel.
   useLayoutEffect(() => {
@@ -193,9 +211,10 @@ function Slide({ why, index }: { why: WhyPpo; index: number }) {
   )
 }
 
-const W = 312
+/** Chart width = the panel's content width (300 px panel), so SVG text renders at its set size. */
+const W = 266
 const LABEL_W = 70
-const TEXT_W = 112
+const TEXT_W = 110
 
 /** Horizontal bars with optional 95% CI whiskers and a direct value label. */
 function Bars({ rows, max }: { rows: (WhyBar & { text: string })[]; max?: number }) {
@@ -239,8 +258,8 @@ function Whisker({ x1, x2, y }: { x1: number; x2: number; y: number }) {
 
 /** Two bars (PPO, LQF) per scenario, labelled directly. */
 function Grouped({ groups }: { groups: Extract<WhyPpo['slides'][number], { id: 'stranded' }>['groups'] }) {
-  const LW = 92
-  const plot = W - LW - 44
+  const LW = 84
+  const plot = W - LW - 40
   const top = Math.max(...groups.flatMap((g) => [g.ppo.ci[1], g.lqf.ci[1]]))
   const x = (v: number) => LW + (v / top) * plot
   const G = 30
