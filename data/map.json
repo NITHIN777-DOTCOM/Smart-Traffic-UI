@@ -1,0 +1,24 @@
+{
+ "about": "Illustrative 'holographic' city for the network page and the page backgrounds (original artwork, not a real map: no tiles, no place names). Coordinates are SVG units inside viewBox. The river and main roads are drawn as given; the dense streets and city lights are generated from the seeds below (change a seed, spacing or count to get a different city). pins tie nodes.json ids to junctions; links between neighbours are drawn between their pins.",
+ "label": "Illustrative map",
+ "viewBox": [0, 0, 1200, 700],
+ "river": {
+  "width": 30,
+  "points": [[-20, 120], [90, 150], [190, 214], [270, 236], [360, 226], [450, 196], [540, 178], [640, 190], [740, 168], [830, 120], [920, 98], [1040, 112], [1220, 84]]
+ },
+ "mainRoads": [
+  { "id": "east-west", "width": 3, "points": [[-20, 352], [160, 346], [340, 342], [600, 340], [820, 340], [1000, 344], [1220, 352]] },
+  { "id": "south-spur", "width": 2.6, "points": [[600, 340], [602, 430], [597, 520], [600, 600]] },
+  { "id": "north-diagonal", "width": 2.4, "points": [[180, 346], [236, 250], [300, 140], [352, 40], [372, -20]] },
+  { "id": "ring", "width": 2.2, "points": [[1000, 344], [1032, 452], [1060, 560], [1090, 720]] },
+  { "id": "north-east", "width": 2.2, "points": [[820, 340], [858, 250], [930, 150], [980, 60], [1010, -20]] }
+ ],
+ "streets": { "seed": 7, "spacing": 19, "jitter": 0.36, "warp": 14, "keep": 0.84, "diagonal": 0.05 },
+ "lights": { "seed": 11, "count": 1500 },
+ "pins": [
+  { "node": "J0", "x": 180, "y": 346 },
+  { "node": "J1", "x": 600, "y": 340, "shape": "T-junction" },
+  { "node": "J2", "x": 1000, "y": 344 },
+  { "node": "J3", "x": 600, "y": 600 }
+ ]
+}
