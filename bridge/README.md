@@ -6,20 +6,27 @@ safety governor), Longest Queue First, and an assumed round-robin cycle — and 
 into the static JSON the UI reads from `public/data/nodes/<node_id>/` (`node_id: J1` in
 `config/bridge.yaml`; the network itself is `public/data/nodes.json`).
 
-**PPO repo:** `C:\Users\Juju\Desktop\Smart-Traffic-PPO` (path set once in
-`config/bridge.yaml`, key `ppo_repo`; env `PPO_REPO` overrides).
-**PPO repo commit used:** `dfd7c5ec02a8eb94858c7c1cd9c858b863feedad`
-("Add the paper, updated with every scenario and the ground-truth check"), pinned in
-`config/bridge.yaml` (`ppo_commit`). `run_replay.py` and `swap_model.py` refuse to run against
-any other HEAD unless `--allow-other-commit` is passed; `convert.py` reads the simulation results
-at exactly this commit with `git show`.
+**Model code:** `engine/smart_traffic_ppo/` in this repo: a byte-for-byte copy of the 48 files
+the pipeline opens or imports from Santhosh's PPO repo (`src/` code, `configs/camera_yolo26.yaml`,
+`configs/deployed_models.json`, the deployed rush_hour checkpoint, `yolo26n.pt`,
+`lane_weight.pt`), taken from commit `dfd7c5ec02a8eb94858c7c1cd9c858b863feedad`
+("Add the paper, updated with every scenario and the ground-truth check"). `engine/ENGINE_SOURCE.md`
+lists every file with its SHA-256; `run_replay.py` and the live server check them all before they
+run (`config/bridge.yaml` `code_source: engine`). `scripts/sync_engine.py` re-copies the list
+from the PPO repo (refusing a dirty one); see the top-level README, "Updating the model".
 
-The PPO repo is treated as read-only. Its code is imported through `sys.path`; every process
-that runs it has `PYTHONDONTWRITEBYTECODE=1` and `STS_RESULTS_DIR`, `STS_LOGS_DIR`,
-`STS_SUMO_FILES_DIR` (and Ultralytics' `YOLO_CONFIG_DIR`) pointing into `bridge/out/ppo_runtime/`.
-Its models, configs and data are not redirected (`STS_CONFIGS_DIR` and `STS_MODELS_DIR` stay on
-the PPO repo). `git status --porcelain` of the PPO repo is checked at the start and end of every
-run and must be empty.
+**PPO repo:** `C:\Users\Juju\Desktop\Smart-Traffic-PPO` (path set once in
+`config/bridge.yaml`, key `ppo_repo`; env `PPO_REPO` overrides), read-only. Only
+`sync_engine.py`, `swap_model.py` and `convert.py` read it; `convert.py` reads the SUMO results
+at the pinned `ppo_commit` with `git show`.
+
+Every process that runs the engine code has `PYTHONDONTWRITEBYTECODE=1` (no `__pycache__` in
+`engine/`) and `STS_RESULTS_DIR`, `STS_LOGS_DIR`, `STS_SUMO_FILES_DIR` (and Ultralytics'
+`YOLO_CONFIG_DIR`) pointing into `bridge/out/ppo_runtime/`.
+
+**Live:** `run_live.ps1` / `run_live.sh` start `server/run.py`, which runs the same per-step
+pipeline (`pipeline.py`, shared with `run_replay.py`) on the clips in real time; see the
+top-level README, "Running live".
 
 ## Model
 
@@ -30,7 +37,7 @@ The model comes from the PPO repo's **deployment manifest**,
 anywhere in the bridge. The manifest's SHA-256 and the chosen entry are recorded in each run's
 `manifest.json` and in `public/data/run_info.json`.
 
-The checkpoint is loaded in place from the PPO repo, always with `device="cpu"` (the rush_hour
+The checkpoint is loaded from eng/ (the deployment manifest is copied there too), always with `device="cpu"` (the rush_hour
 checkpoints store `"cuda"`).
 
 ### Reward label

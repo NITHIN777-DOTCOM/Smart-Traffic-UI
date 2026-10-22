@@ -21,9 +21,20 @@ The v1 routes `/junction` and `/dashboard` redirect to J1 (`nodes.json` → `def
 
 ## Run it
 
+**Live (the default):** one command starts the model on the three clips and serves the UI:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File bridge\run_live.ps1      # Windows
+bridge/run_live.sh                                                # bash
+```
+
+Then open <http://127.0.0.1:8000/>. See [Running live](#running-live) below.
+
+**Frontend only:**
+
 ```bash
 npm install
-npm run dev        # http://localhost:5173/Smart-Traffic-UI/
+npm run dev        # http://localhost:5173/Smart-Traffic-UI/ (proxies /api and /ws to :8000)
 npm run build      # type-check + production build into dist/
 npm run lint
 npm run preview    # serve dist/ (videos are served here too)
@@ -104,7 +115,16 @@ interface DataSource {
 }
 ```
 
-`VITE_DATA_SOURCE` picks the source: `static` (default), `mock` or `api`.
+`VITE_DATA_SOURCE` picks the source: `api` (default), `static` or `mock`.
+
+- **api**: the live backend (`bridge/server/`, see [Running live](#running-live)). The model runs
+  on the clips in real time and each decision arrives over `/ws/decisions`; the clock follows the
+  server's clip time (pause, seek and scrub are disabled; the readout shows LIVE). The dashboard is
+  the same evidence dashboard, fed live: observed metrics and per-arm series for the current clip
+  loop, each mode counting the time it was running. Model provenance, the SUMO results and the
+  round-robin cycle still come from the static evidence JSON in `public/data/nodes/<id>/`
+  (bundled into `dist/`). If the backend cannot be reached the page shows "Backend offline: start
+  it with bridge/run_live.ps1" and keeps reconnecting (1 s, doubling to 30 s).
 
 - **static**: replays the recorded runs produced by the Python bridge (`bridge/`, see
   [bridge/README.md](bridge/README.md)) from `public/data/nodes/<id>/*.json`. The Control selector
@@ -117,7 +137,6 @@ interface DataSource {
   regenerate the data see [bridge/README.md → How to reproduce](bridge/README.md#how-to-reproduce).
 - **mock**: the deterministic simulator below (sample numbers; it has PPO, LQF and round-robin
   timelines, and its metrics compare PPO with round robin only).
-- **api**: the Pi gateway (not built yet).
 
 ### Modes
 
@@ -199,35 +218,74 @@ src/data/
   modeText.ts           mode descriptions and the round-robin cycle text, from the data
   bins.ts               groups the 5 s series into chart bins
   static/
-    StaticDataSource.ts the default source: recorded runs in public/data/nodes/<id>/
+    StaticDataSource.ts recorded runs in public/data/nodes/<id>/ (VITE_DATA_SOURCE=static)
   mock/
     MockDataSource.ts   simulated sample data (VITE_DATA_SOURCE=mock)
     ppo_timeline.json   ~10-min PPO decision timeline (generated)
     sim.ts              deterministic queue simulator behind all mock numbers
   api/
-    ApiDataSource.ts    stub for the real Pi backend (TODOs)
+    ApiDataSource.ts    the default source: the live backend (REST + /ws/decisions, reconnecting)
+    guards.ts           runtime checks of backend JSON against types.ts
+    contract.test.ts    checks a recorded server sample (written by bridge/tests/test_server.py)
 ```
 
 The KPI tiles on the dashboard come from one config array, `src/config/metrics.ts`. Add, remove or reorder entries there.
 
 To regenerate the PPO timeline after changing the simulator: `node scripts/gen-ppo-timeline.ts`.
 
-## Switching to the real API
+## Running live
 
-1. Create `.env.local` (a per-node gateway can also be set as `apiBaseUrl` in `nodes.json`):
-   ```
-   VITE_DATA_SOURCE=api
-   VITE_API_BASE_URL=http://<pi-ip>:<port>
-   ```
-2. Implement or confirm the endpoints in `src/data/api/ApiDataSource.ts`:
-   - `GET /api/mode` → `{ mode }` (`'ppo' | 'lqf' | 'round_robin'`)
-   - `GET /api/modes` → `{ ppo, lqf, round_robin }` booleans *(proposed)*
-   - `POST /api/mode` `{ mode }` → `{ mode }` (respond after the yellow + all-red clearance)
-   - `GET /api/status` → `DeviceStatus`, with `failsafe: { active, applicable, reason }` (the header shows a red "Fail-safe (all-red)" chip while `active`)
-   - `GET /api/mode/history` → `ModeChange[]` *(proposed)*
-   - `GET /api/metrics?range=clip|session` → `Metrics` *(proposed)*
-   - WebSocket `/ws/decisions`: one `Decision` JSON per message
-3. No component changes are needed; they only see the `DataSource` interface.
+`bridge/run_live.ps1` (or `run_live.sh`) builds the UI if `dist/` is missing or older than `src/`,
+checks `engine/` against `engine/ENGINE_SOURCE.md`, and starts the backend
+(`bridge/server/run.py`, FastAPI + uvicorn) on `http://127.0.0.1:8000/`. Options:
+`-Mode ppo|lqf|round_robin` (mode at start-up), `-Port`, `-HostName`, `-NoBuild`
+(`run_live.sh [mode] [port]`, `NO_BUILD=1`). Ctrl+C stops it. Needs the bridge venv
+(`bridge/requirements.txt`), the normalised clips (`bridge/scripts/prepare_media.py`) and, for the
+feeds, the clips in `videos/`. Everything runs locally on the CPU; there is no hardware: the
+signals exist only in the UI.
+
+What runs: a background loop plays the three clips on the wall clock through `engine/`'s
+perception and controllers (YOLO26n → StateExtractor → PPO + safety governor, or LQF, or round
+robin → SignalProgram), decides every 30 s of clip time and loops at the end of the clip. When
+perception falls behind real time, frames are dropped (about 3 of the 6 observations a second
+survive on this laptop); decisions stay on the 30 s cadence. Switching mode on the Control page
+always clears: 3 s yellow, 2 s all-red, then the new controller's green; the request returns
+once that is done. The full trace goes to `bridge/out/live_<timestamp>/trace.jsonl`.
+
+The backend serves the built UI, its data, the clips and the API from one origin:
+
+- `GET /api/mode` → `{ mode }`; `POST /api/mode` `{ mode }` → `{ mode }` after the clearance
+- `GET /api/modes` → `{ ppo, lqf, round_robin }`
+- `GET /api/status` → `DeviceStatus` (no device: ESP32 not linked, fail-safe not applicable)
+- `GET /api/mode/history` → `ModeChange[]`
+- `GET /api/metrics?range=clip|session` → `Metrics` (convert.py's definitions; `avgWaitS` and
+  `throughputPerH` are `null`: open-loop footage has no causal wait or throughput)
+- `GET /api/live` → clip time, loop, decisions in the last 2 min, dropped frames, latency, errors
+- `GET /api/live/evidence` → live `ObservedMetrics` and series for the dashboard
+- WebSocket `/ws/decisions` → `hello`, then one `Decision` per message (a segment is sent again
+  when it is extended or closed); `clock`, `mode`, `series` and `loop` messages carry a `type`
+
+During development run the backend with `-NoBuild` and `npm run dev` beside it (Vite proxies
+`/api` and `/ws` to port 8000). `VITE_DATA_SOURCE=static` replays the recorded runs without a
+backend; `VITE_API_BASE_URL` (or a node's `apiBaseUrl` in `nodes.json`) points the UI at another host.
+
+### Updating the model when Santhosh updates his repo
+
+The model code and weights live in `engine/smart_traffic_ppo/`: a byte-for-byte copy of only the
+files the pipeline uses (48 files, 12.6 MB) from his PPO repo, listed with their SHA-256 in
+`engine/ENGINE_SOURCE.md`. His repo is not used at run time.
+
+1. In his repo, commit (or check out) the version to take; `git status` must be clean.
+2. `cd bridge; .venv\Scripts\python scripts\sync_engine.py` copies the same file list again and
+   rewrites `engine/ENGINE_SOURCE.md` (source, branch, commit, date, hashes). It refuses on a
+   dirty repo. If the deployed model changed, add its checkpoint to `FILES` in `sync_engine.py`
+   (the list is the set `run_replay.py` opens; new imports need adding there too).
+3. Set `ppo_commit` in `bridge/config/bridge.yaml` to the same commit.
+4. Check it: `.venv\Scripts\python runner\run_replay.py --mode ppo --max-seconds 120`, then
+   `run_all.ps1` + `convert.py` to regenerate `public/data/` from the new model (see
+   [bridge/README.md](bridge/README.md)).
+5. Commit `engine/`, `ENGINE_SOURCE.md` and `bridge.yaml` together. `engine/** -text` in
+   `.gitattributes` keeps the bytes (and so the hashes) unchanged on every checkout.
 
 ## Deploying to GitHub Pages
 
