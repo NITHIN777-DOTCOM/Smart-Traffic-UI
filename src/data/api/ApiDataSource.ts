@@ -50,6 +50,17 @@ export const backendState = {
   },
 }
 
+/**
+ * Dev only (`npm run dev`, then `?stress` in the URL): a hostile network for testing the junction
+ * animation. Every Decision arrives 3 s late, is sent again 1.5 s after that, the previous
+ * version of the same segment is replayed out of order, every third segment is preceded by a
+ * wrong version (other arms), and the socket is dropped every 35 s. Never active in a build.
+ */
+const STRESS =
+  import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('stress')
+const STRESS_DELAY_MS = 3000
+const STRESS_RECONNECT_MS = 35000
+
 /** Reconnect delays: 1 s, doubling to 30 s. */
 const RETRY_MIN_MS = 1000
 const RETRY_MAX_MS = 30000
@@ -62,6 +73,25 @@ interface Hello {
   clipS: number
   state: string
   paused: boolean
+  /** Identifies one backend run: a new value means the backend restarted. */
+  startedAt: string
+}
+
+type Series = Record<Mode, SeriesPoint[]>
+const emptySeries = (): Series => ({ ppo: [], lqf: [], round_robin: [] })
+
+/** A segment the backend has closed (its clearance is known); an open one has none yet. */
+const isClosed = (d: Decision) => (d.yellowS ?? 0) > 0 || (d.allRedS ?? 0) > 0
+
+/**
+ * The same segment again (same `t`): a closed version is final and a later open copy of it
+ * (stale, re-sent) cannot reopen it; two open versions keep the longer green and every extension.
+ */
+export function mergeSegment(old: Decision, next: Decision): Decision {
+  if (isClosed(old) && !isClosed(next)) return old
+  if (isClosed(next)) return next
+  const extendedAt = [...new Set([...(old.extendedAt ?? []), ...(next.extendedAt ?? [])])].sort((a, b) => a - b)
+  return { ...next, durationS: Math.max(old.durationS, next.durationS), ...(extendedAt.length ? { extendedAt } : {}) }
 }
 
 type Push =
@@ -101,9 +131,16 @@ export class ApiDataSource implements DataSource {
   private readonly clock: ClipClock
   private readonly staticBase: string
   private mode: Mode | null = null
+  /** The backend run (hello.startedAt) and its current clip loop and clip time. */
+  private session: string | null = null
   private loop = -1
-  private timeline: Decision[] = []
-  private series: Record<Mode, SeriesPoint[]> = { ppo: [], lqf: [], round_robin: [] }
+  private serverT = 0
+  /**
+   * Signal segments and 5 s series per clip loop. The previous loop is kept: around 10:00 → 0:00
+   * the local clock and the server can be on either side of the wrap for a moment.
+   */
+  private readonly timelines = new Map<number, Decision[]>()
+  private readonly seriesByLoop = new Map<number, Series>()
   private readonly modeListeners = new Set<(m: Mode) => void>()
   private readonly changeListeners = new Set<() => void>()
   private ws: WebSocket | null = null
@@ -116,6 +153,29 @@ export class ApiDataSource implements DataSource {
     this.staticBase = staticBase
     clock.setRemote({ pause: () => this.hold(true), resume: () => this.hold(false) })
     this.connect()
+    if (STRESS) {
+      console.warn('[live] STRESS: late, repeated, stale and wrong decisions; reconnect every 35 s')
+      setInterval(() => this.ws?.close(), STRESS_RECONNECT_MS)
+    }
+  }
+
+  private stressCount = 0
+  private readonly stressLast = new Map<number, Decision>()
+
+  /** STRESS: deliver one Decision late, twice, after a stale copy, sometimes after a wrong one. */
+  private stress(d: Decision): void {
+    const stale = this.stressLast.get(d.t)
+    this.stressLast.set(d.t, d)
+    const n = this.stressCount++
+    const loop = this.loop
+    if (n % 3 === 0) {
+      const others = (['west', 'east', 'south'] as const).filter((a) => !d.arms.includes(a))
+      const wrong = { ...d, arms: [others[n % others.length]], durationS: d.durationS + 1 }
+      setTimeout(() => this.upsert(wrong, loop), STRESS_DELAY_MS - 500)
+    }
+    setTimeout(() => this.upsert(d, loop), STRESS_DELAY_MS)
+    setTimeout(() => this.upsert(d, loop), STRESS_DELAY_MS + 1500)
+    if (stale) setTimeout(() => this.upsert(stale, loop), STRESS_DELAY_MS + 2000)
   }
 
   /** Pause or resume the backend's loop; the clock follows the clip time it stopped (or restarted) at. */
@@ -166,26 +226,38 @@ export class ApiDataSource implements DataSource {
   private receive(msg: unknown): void {
     if (typeof msg !== 'object' || msg === null) return
     if (!('type' in msg)) {
-      if (isDecision(msg)) this.upsert(msg)
-      else console.warn('[live] dropped a message that is not a Decision', msg)
+      if (isDecision(msg)) {
+        if (STRESS) this.stress(msg)
+        else this.upsert(msg)
+      } else console.warn('[live] dropped a message that is not a Decision', msg)
       return
     }
     const m = msg as Push
     switch (m.type) {
       case 'hello':
+        // A restarted backend: its segments replace the old run's. Only the signal state changes;
+        // the junction animation keeps every vehicle where it is.
+        if (m.startedAt !== this.session) {
+          this.session = m.startedAt
+          this.timelines.clear()
+          this.seriesByLoop.clear()
+        }
         this.clock.setDuration(m.clipS)
         if (m.loop !== this.loop) this.resetLoop(m.loop)
+        this.serverT = m.clipT
         this.clock.follow(m.clipT, m.paused)
         this.setModeFromServer(m.mode)
         break
       case 'clock':
         if (m.loop !== this.loop) this.resetLoop(m.loop)
+        this.serverT = m.clipT
         this.clock.follow(m.clipT)
         break
       case 'mode':
         this.setModeFromServer(m.mode)
         break
       case 'paused':
+        this.serverT = m.clipT
         this.clock.follow(m.clipT, m.paused)
         break
       case 'loop':
@@ -193,7 +265,7 @@ export class ApiDataSource implements DataSource {
         break
       case 'series':
         if (isMode(m.mode) && isSeriesPoint(m.point)) {
-          const s = this.series[m.mode]
+          const s = this.seriesFor(this.loop)[m.mode]
           if (!s.length || s[s.length - 1].t < m.point.t) s.push(m.point)
           this.changed()
         }
@@ -201,22 +273,49 @@ export class ApiDataSource implements DataSource {
     }
   }
 
+  /** A new clip loop: start its timeline; keep the previous loop's until the local clock wraps too. */
   private resetLoop(loop: number): void {
     this.loop = loop
-    this.timeline = []
-    this.series = { ppo: [], lqf: [], round_robin: [] }
+    if (!this.timelines.has(loop)) this.timelines.set(loop, [])
+    for (const k of [...this.timelines.keys()]) if (k < loop - 1 || k > loop) this.timelines.delete(k)
+    for (const k of [...this.seriesByLoop.keys()]) if (k < loop - 1 || k > loop) this.seriesByLoop.delete(k)
     this.changed()
   }
 
-  /** A segment arrives again when it is extended or closed; `t` identifies it within a loop. */
-  private upsert(d: Decision): void {
-    const i = this.timeline.findIndex((x) => x.t === d.t)
-    if (i >= 0) this.timeline[i] = d
+  private seriesFor(loop: number): Series {
+    let s = this.seriesByLoop.get(loop)
+    if (!s) this.seriesByLoop.set(loop, (s = emptySeries()))
+    return s
+  }
+
+  /**
+   * A segment arrives again when it is extended or closed, and may arrive late, twice or out of
+   * order; `t` identifies it within a loop and the versions are merged (mergeSegment).
+   */
+  private upsert(d: Decision, loop = this.loop): void {
+    let tl = this.timelines.get(loop)
+    if (!tl) this.timelines.set(loop, (tl = []))
+    const i = tl.findIndex((x) => x.t === d.t)
+    if (i >= 0) tl[i] = mergeSegment(tl[i], d)
     else {
-      this.timeline.push(d)
-      this.timeline.sort((a, b) => a.t - b.t)
+      tl.push(d)
+      tl.sort((a, b) => a.t - b.t)
     }
     this.changed()
+  }
+
+  /**
+   * Where clip time `t` (the local clock) falls: the server's loop, or the previous one while
+   * the server has wrapped to 0:00 and we have not. Ahead of the server across the wrap, the
+   * segment in force at the end of the server's loop still holds: read it there.
+   */
+  private locate(t: number): { tl: Decision[]; series: Series; at: number } {
+    const half = this.clock.duration / 2
+    let loop = this.loop
+    let at = t
+    if (t - this.serverT > half && this.timelines.get(loop - 1)?.length) loop -= 1
+    else if (this.serverT - t > half) at = t + this.clock.duration
+    return { tl: this.timelines.get(loop) ?? [], series: this.seriesFor(loop), at }
   }
 
   private setModeFromServer(m: Mode): void {
@@ -269,14 +368,15 @@ export class ApiDataSource implements DataSource {
     return getJson<Record<Mode, boolean>>(`${this.base}/api/modes`)
   }
 
-  /** The segment in force at clip time `t` this loop, with the latest live counts. */
+  /** The segment in force at clip time `t`, with the latest live counts. */
   decisionAt(t: number): Decision | null {
-    if (!this.timeline.length) return null
-    const d = decisionAt(this.timeline, t)
-    const s = this.mode ? this.series[this.mode] : []
+    const { tl, series, at } = this.locate(t)
+    if (!tl.length) return null
+    const d = decisionAt(tl, at)
+    const s = this.mode ? series[this.mode] : []
     let point: SeriesPoint | undefined
     for (let i = s.length - 1; i >= 0; i--) {
-      if (s[i].t <= t) {
+      if (s[i].t <= at) {
         point = s[i]
         break
       }
@@ -287,7 +387,7 @@ export class ApiDataSource implements DataSource {
   /** This loop's live timeline, under the mode that is running (the signal there is just one). */
   async getTimelines(): Promise<Partial<Record<Mode, Decision[]>>> {
     const mode = await this.getMode()
-    return { [mode]: [...this.timeline] }
+    return { [mode]: [...(this.timelines.get(this.loop) ?? [])] }
   }
 
   subscribeDecisions(cb: (d: Decision) => void): () => void {

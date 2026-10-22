@@ -28,6 +28,8 @@ def parse_args(argv=None):
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--mode", choices=("ppo", "lqf", "round_robin"), default="ppo", help="mode at start-up")
     ap.add_argument("--scenario", default=None, help="deployment-manifest entry (default: its default_scenario)")
+    ap.add_argument("--clip-s", type=float, default=None,
+                    help="testing only: loop the clips after this many seconds instead of the full clip")
     return ap.parse_args(argv)
 
 
@@ -36,6 +38,9 @@ def main(argv=None) -> int:
     cfg = load_config()
     app_dir = ppo_env.prepare(cfg)      # may re-exec with PYTHONDONTWRITEBYTECODE=1
     engine_info = verify_engine(cfg)
+    if args.clip_s:
+        cfg["video"]["duration_s"] = float(args.clip_s)
+        print(f"[live] TESTING: clips loop every {args.clip_s:g} s")
     print(f"[live] engine/ verified: {engine_info['files']} files from PPO commit {engine_info['commit'][:12]}")
 
     import uvicorn

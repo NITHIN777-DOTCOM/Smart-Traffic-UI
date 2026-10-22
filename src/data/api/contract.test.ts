@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { junctionStateAt } from '../signals'
 import type { Decision } from '../types'
 import sample from './__fixtures__/live_messages.json'
+import { mergeSegment } from './ApiDataSource'
 import { isDecision, isDeviceStatus, isMetrics, isModeChange, isSeriesPoint } from './guards'
 
 /**
@@ -51,5 +52,24 @@ describe('live backend contract', () => {
     expect(isDecision({ ...good, arms: ['north'] })).toBe(false)
     expect(isDecision({ ...good, queue: { west: 1 } })).toBe(false)
     expect(isDecision({ ...good, extra: 1 })).toBe(false)
+  })
+})
+
+describe('merging a segment that arrives again', () => {
+  const base = sample.decisions[0] as Decision
+  const open = (durationS: number, extendedAt?: number[]): Decision => ({ ...base, t: 35, durationS, yellowS: 0, allRedS: 0, ...(extendedAt ? { extendedAt } : {}) })
+  const closed = (durationS: number): Decision => ({ ...base, t: 35, durationS, yellowS: 3, allRedS: 2 })
+
+  it('never lets a stale open copy reopen a closed segment', () => {
+    expect(mergeSegment(closed(55), open(25))).toEqual(closed(55))
+  })
+  it('takes the closed version when it arrives', () => {
+    expect(mergeSegment(open(55, [60]), closed(55))).toEqual(closed(55))
+  })
+  it('keeps the longer green and every extension between open versions', () => {
+    const m = mergeSegment(open(55, [60]), open(25))
+    expect(m.durationS).toBe(55)
+    expect(m.extendedAt).toEqual([60])
+    expect(mergeSegment(open(25), open(55, [60])).durationS).toBe(55)
   })
 })

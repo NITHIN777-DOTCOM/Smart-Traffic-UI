@@ -271,8 +271,22 @@ The backend serves the built UI, its data, the clips and the API from one origin
 - WebSocket `/ws/decisions` → `hello`, then one `Decision` per message (a segment is sent again
   when it is extended or closed); `clock`, `mode`, `series`, `loop` and `paused` messages carry a `type`
 
+The junction animation stays smooth whatever the network does: live, the clock never jumps for
+gaps under 5 s (it runs up to 10 % fast or slow to close them), a new, late, repeated or wrong
+decision only changes the signals from that moment on, and the road is built once and never
+cleared (re-syncs, reconnects, backend restarts, loop wraps and pauses leave every vehicle where
+it is). Vehicles are drawn between simulation steps, so each frame moves them by exactly the
+frame's time.
+
+**Stress test (dev only):** run a backend with a short loop,
+`bridge\.venv\Scripts\python bridge\serverun.py --port 8010 --clip-s 75`, then
+`LIVE_BACKEND=127.0.0.1:8010 npm run dev` and open `/node/J1/live?stress&debug`. Every decision then
+arrives 3 s late, twice, after a stale copy and sometimes after a wrong one, and the socket drops
+every 35 s; `--clip-s` makes the clips wrap every 75 s. `?debug` exposes the traffic engine and the
+clock (`window.__traffic`, `window.__clock`) for checks. Neither option exists in a build.
+
 During development run the backend with `-NoBuild` and `npm run dev` beside it (Vite proxies
-`/api` and `/ws` to port 8000). `VITE_DATA_SOURCE=static` replays the recorded runs without a
+`/api` and `/ws` to port 8000, or to `LIVE_BACKEND`). `VITE_DATA_SOURCE=static` replays the recorded runs without a
 backend; `VITE_API_BASE_URL` (or a node's `apiBaseUrl` in `nodes.json`) points the UI at another host.
 
 ### Updating the model when Santhosh updates his repo

@@ -70,7 +70,7 @@ export function JunctionPage() {
   useEffect(() => {
     engine.start()
     // Debug only: lets the headless checks inspect the simulation.
-    if (SHOW_TRAFFIC_DEBUG) Object.assign(window, { __traffic: engine })
+    if (SHOW_TRAFFIC_DEBUG) Object.assign(window, { __traffic: engine, __clock: clock })
     return () => engine.stop()
   }, [engine])
 

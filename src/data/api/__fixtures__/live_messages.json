@@ -15,12 +15,13 @@
   "decisionsLast2Min": 1,
   "droppedFrames": 0,
   "switching": null,
+  "paused": false,
   "errors": 0,
   "latencyMs": {
-   "mean": 0.1,
-   "p50": 0.1,
-   "p95": 0.1,
-   "max": 0.1
+   "mean": 0.4,
+   "p50": 0.4,
+   "p95": 0.4,
+   "max": 0.4
   },
   "perceptionHz": null
  },
@@ -135,7 +136,7 @@
     "west"
    ],
    "signal": "green",
-   "durationS": 24.867,
+   "durationS": 25.0,
    "yellowS": 3.0,
    "allRedS": 2.0,
    "queue": {
@@ -157,13 +158,13 @@
    "requestedDurationS": 30.0
   },
   {
-   "t": 65.0,
+   "t": 65.133,
    "arms": [
     "west",
     "east"
    ],
    "signal": "green",
-   "durationS": 25.0,
+   "durationS": 24.867,
    "yellowS": 0.0,
    "allRedS": 0.0,
    "queue": {
@@ -176,7 +177,7 @@
     "east": 1,
     "south": 2
    },
-   "decisionT": 60.0,
+   "decisionT": 60.1333,
    "source": "ppo_decision",
    "phase": "EW-through",
    "proposedPhase": "EW-through",
@@ -244,21 +245,21 @@
  },
  "metrics": {
   "range": "clip",
-  "horizonS": 60.0,
+  "horizonS": 61.8,
   "ppo": {
    "avgWaitS": null,
-   "avgQueue": 8.92,
+   "avgQueue": 8.83,
    "throughputPerH": null,
-   "switchesPerH": 179.4,
-   "vehiclesDetected": 40,
+   "switchesPerH": 174.2,
+   "vehiclesDetected": 41,
    "perArm": {
     "west": {
      "throughputPerH": null,
      "avgWaitS": null,
      "share": {
-      "green": 0.405,
-      "yellow": 0.0548,
-      "red": 0.5402
+      "green": 0.3806,
+      "yellow": 0.0898,
+      "red": 0.5296
      }
     },
     "east": {
@@ -274,9 +275,9 @@
      "throughputPerH": null,
      "avgWaitS": null,
      "share": {
-      "green": 0.4177,
-      "yellow": 0.0604,
-      "red": 0.5219
+      "green": 0.3952,
+      "yellow": 0.0575,
+      "red": 0.5473
      }
     }
    }
@@ -320,12 +321,12 @@
   "queueSeries": [
    {
     "t": 0.0,
-    "ppo": 9.0,
+    "ppo": 8.83,
     "roundRobin": null
    },
    {
     "t": 5.0,
-    "ppo": 9.0,
+    "ppo": 9.1,
     "roundRobin": null
    },
    {
@@ -335,12 +336,12 @@
    },
    {
     "t": 15.0,
-    "ppo": 8.23,
+    "ppo": 8.17,
     "roundRobin": null
    },
    {
     "t": 20.0,
-    "ppo": 8.71,
+    "ppo": 8.9,
     "roundRobin": null
    },
    {
@@ -350,37 +351,37 @@
    },
    {
     "t": 30.0,
-    "ppo": 8.55,
+    "ppo": 7.44,
     "roundRobin": null
    },
    {
     "t": 35.0,
-    "ppo": 10.5,
+    "ppo": 8.11,
     "roundRobin": null
    },
    {
     "t": 40.0,
-    "ppo": 7.9,
+    "ppo": 9.75,
     "roundRobin": null
    },
    {
     "t": 45.0,
-    "ppo": 8.07,
+    "ppo": 8.4,
     "roundRobin": null
    },
    {
     "t": 50.0,
-    "ppo": 9.27,
+    "ppo": 8.5,
     "roundRobin": null
    },
    {
     "t": 55.0,
-    "ppo": 9.1,
+    "ppo": 9.36,
     "roundRobin": null
    },
    {
     "t": 60.0,
-    "ppo": 15.0,
+    "ppo": 10.5,
     "roundRobin": null
    }
   ],
@@ -419,7 +420,7 @@
       "west"
      ],
      "signal": "green",
-     "durationS": 24.867,
+     "durationS": 25.0,
      "yellowS": 3.0,
      "allRedS": 2.0,
      "queue": {
@@ -441,13 +442,13 @@
      "requestedDurationS": 30.0
     },
     {
-     "t": 65.0,
+     "t": 65.133,
      "arms": [
       "west",
       "east"
      ],
      "signal": "green",
-     "durationS": 25.0,
+     "durationS": 24.867,
      "yellowS": 0.0,
      "allRedS": 0.0,
      "queue": {
@@ -460,7 +461,7 @@
       "east": 1,
       "south": 2
      },
-     "decisionT": 60.0,
+     "decisionT": 60.1333,
      "source": "ppo_decision",
      "phase": "EW-through",
      "proposedPhase": "EW-through",
@@ -494,35 +495,35 @@
    "openLoop": true,
    "perception": {
     "west": {
-     "meanInView": 2.13,
+     "meanInView": 2.12,
      "maxInView": 4,
      "uniqueTracks": 14,
-     "meanQueueApprox": 2.97
+     "meanQueueApprox": 2.98
     },
     "east": {
-     "meanInView": 1.96,
+     "meanInView": 1.88,
      "maxInView": 4,
      "uniqueTracks": 14,
-     "meanQueueApprox": 2.99
+     "meanQueueApprox": 2.88
     },
     "south": {
-     "meanInView": 1.99,
+     "meanInView": 2.02,
      "maxInView": 4,
      "uniqueTracks": 14,
-     "meanQueueApprox": 2.97
+     "meanQueueApprox": 2.95
     }
    },
    "ppo": {
     "run": "live",
-    "durationS": 61.1,
+    "durationS": 63.0,
     "decisions": 3,
     "switches": 3,
-    "switchesPerH": 176.8,
+    "switchesPerH": 171.4,
     "share": {
      "west": {
-      "green": 0.3988,
-      "yellow": 0.0693,
-      "red": 0.5319
+      "green": 0.3748,
+      "yellow": 0.1038,
+      "red": 0.5214
      },
      "east": {
       "green": 0.0,
@@ -530,36 +531,36 @@
       "red": 1.0
      },
      "south": {
-      "green": 0.4113,
-      "yellow": 0.0595,
-      "red": 0.5292
+      "green": 0.3891,
+      "yellow": 0.0566,
+      "red": 0.5543
      }
     },
     "longestRed": {
      "west": {
-      "s": 32.5,
-      "from": 3.1,
-      "to": 35.6,
+      "s": 32.8,
+      "from": 3.7,
+      "to": 36.5,
       "censored": false
      },
      "east": {
-      "s": 61.1,
+      "s": 63.0,
       "from": 0.0,
-      "to": 61.1,
+      "to": 63.0,
       "censored": true
      },
      "south": {
-      "s": 27.3,
-      "from": 33.8,
-      "to": 61.1,
+      "s": 29.3,
+      "from": 33.7,
+      "to": 63.0,
       "censored": true
      }
     },
     "latencyMs": {
-     "mean": 6.4,
-     "p50": 5.7,
-     "p95": 16.0,
-     "max": 18.5
+     "mean": 7.4,
+     "p50": 9.8,
+     "p95": 15.2,
+     "max": 30.1
     },
     "extensions": 0,
     "decisionLog": [
@@ -588,7 +589,7 @@
       "requestedDurationS": 30.0
      },
      {
-      "t": 60.0,
+      "t": 60.1333,
       "proposed": "EW-through",
       "governed": "EW-through",
       "greenArms": [
@@ -664,10 +665,10 @@
      }
     },
     "latencyMs": {
-     "mean": 6.4,
-     "p50": 5.7,
-     "p95": 16.0,
-     "max": 18.5
+     "mean": 7.4,
+     "p50": 9.8,
+     "p95": 15.2,
+     "max": 30.1
     },
     "signalTiming": "Assumed signal timing (no signal visible in footage)",
     "cycle": {
@@ -728,10 +729,10 @@
      }
     },
     "latencyMs": {
-     "mean": 6.4,
-     "p50": 5.7,
-     "p95": 16.0,
-     "max": 18.5
+     "mean": 7.4,
+     "p50": 9.8,
+     "p95": 15.2,
+     "max": 30.1
     },
     "extensions": 0,
     "decisionLog": [],
@@ -748,91 +749,91 @@
     {
      "t": 0.0,
      "queue": {
-      "west": 3.08,
-      "east": 3.0,
-      "south": 2.92
+      "west": 2.92,
+      "east": 2.75,
+      "south": 3.17
      },
      "queueNormalised": {
-      "west": 0.1538,
-      "east": 0.15,
-      "south": 0.1462
+      "west": 0.1458,
+      "east": 0.1375,
+      "south": 0.1583
      },
      "vehicles": {
-      "west": 2.08,
-      "east": 2.38,
-      "south": 2.23
+      "west": 2.17,
+      "east": 2.25,
+      "south": 2.42
      }
     },
     {
      "t": 5.0,
      "queue": {
-      "west": 2.93,
-      "east": 3.0,
-      "south": 3.07
+      "west": 3.2,
+      "east": 2.8,
+      "south": 3.1
      },
      "queueNormalised": {
-      "west": 0.1467,
-      "east": 0.15,
-      "south": 0.1533
+      "west": 0.16,
+      "east": 0.14,
+      "south": 0.155
      },
      "vehicles": {
-      "west": 2.6,
-      "east": 1.6,
-      "south": 1.93
+      "west": 2.4,
+      "east": 1.4,
+      "south": 1.9
      }
     },
     {
      "t": 10.0,
      "queue": {
-      "west": 3.0,
+      "west": 3.4,
       "east": 3.0,
-      "south": 3.0
+      "south": 2.6
      },
      "queueNormalised": {
-      "west": 0.15,
+      "west": 0.17,
       "east": 0.15,
-      "south": 0.15
+      "south": 0.13
      },
      "vehicles": {
-      "west": 1.86,
-      "east": 2.0,
-      "south": 1.57
+      "west": 1.6,
+      "east": 2.1,
+      "south": 1.6
      }
     },
     {
      "t": 15.0,
      "queue": {
-      "west": 2.46,
+      "west": 2.5,
       "east": 2.92,
-      "south": 2.85
+      "south": 2.75
      },
      "queueNormalised": {
-      "west": 0.1231,
-      "east": 0.1462,
-      "south": 0.1423
+      "west": 0.125,
+      "east": 0.1458,
+      "south": 0.1375
      },
      "vehicles": {
-      "west": 2.0,
-      "east": 2.31,
-      "south": 2.54
+      "west": 2.17,
+      "east": 2.25,
+      "south": 2.42
      }
     },
     {
      "t": 20.0,
      "queue": {
-      "west": 2.57,
-      "east": 3.07,
-      "south": 3.07
+      "west": 2.9,
+      "east": 3.2,
+      "south": 2.8
      },
      "queueNormalised": {
-      "west": 0.1286,
-      "east": 0.1536,
-      "south": 0.1536
+      "west": 0.145,
+      "east": 0.16,
+      "south": 0.14
      },
      "vehicles": {
-      "west": 2.57,
-      "east": 1.64,
-      "south": 1.93
+      "west": 2.4,
+      "east": 1.4,
+      "south": 1.9
      }
     },
     {
@@ -856,109 +857,109 @@
     {
      "t": 30.0,
      "queue": {
-      "west": 2.91,
-      "east": 2.64,
-      "south": 3.0
+      "west": 2.78,
+      "east": 2.22,
+      "south": 2.44
      },
      "queueNormalised": {
-      "west": 0.1455,
-      "east": 0.1318,
-      "south": 0.15
+      "west": 0.1389,
+      "east": 0.1111,
+      "south": 0.1222
      },
      "vehicles": {
       "west": 2.0,
-      "east": 2.27,
-      "south": 2.36
+      "east": 2.22,
+      "south": 2.11
      }
     },
     {
      "t": 35.0,
      "queue": {
-      "west": 3.2,
-      "east": 3.5,
-      "south": 3.8
+      "west": 2.22,
+      "east": 2.44,
+      "south": 3.44
      },
      "queueNormalised": {
-      "west": 0.16,
-      "east": 0.175,
-      "south": 0.19
+      "west": 0.1111,
+      "east": 0.1222,
+      "south": 0.1722
      },
      "vehicles": {
-      "west": 2.0,
-      "east": 2.0,
-      "south": 2.0
+      "west": 2.56,
+      "east": 1.67,
+      "south": 2.67
      }
     },
     {
      "t": 40.0,
      "queue": {
-      "west": 2.8,
-      "east": 2.4,
-      "south": 2.7
+      "west": 3.12,
+      "east": 3.25,
+      "south": 3.38
      },
      "queueNormalised": {
-      "west": 0.14,
-      "east": 0.12,
-      "south": 0.135
+      "west": 0.1562,
+      "east": 0.1625,
+      "south": 0.1688
      },
      "vehicles": {
-      "west": 2.1,
-      "east": 1.6,
-      "south": 1.6
+      "west": 1.88,
+      "east": 1.75,
+      "south": 1.5
      }
     },
     {
      "t": 45.0,
      "queue": {
-      "west": 2.93,
-      "east": 2.53,
-      "south": 2.6
+      "west": 3.2,
+      "east": 2.8,
+      "south": 2.4
      },
      "queueNormalised": {
-      "west": 0.1467,
-      "east": 0.1267,
-      "south": 0.13
+      "west": 0.16,
+      "east": 0.14,
+      "south": 0.12
      },
      "vehicles": {
-      "west": 1.93,
-      "east": 2.27,
-      "south": 2.27
+      "west": 2.2,
+      "east": 2.2,
+      "south": 2.2
      }
     },
     {
      "t": 50.0,
      "queue": {
-      "west": 3.36,
-      "east": 3.09,
-      "south": 2.82
+      "west": 3.0,
+      "east": 2.6,
+      "south": 2.9
      },
      "queueNormalised": {
-      "west": 0.1682,
-      "east": 0.1545,
-      "south": 0.1409
+      "west": 0.15,
+      "east": 0.13,
+      "south": 0.145
      },
      "vehicles": {
-      "west": 2.64,
-      "east": 1.55,
-      "south": 2.09
+      "west": 2.4,
+      "east": 1.4,
+      "south": 1.9
      }
     },
     {
      "t": 55.0,
      "queue": {
-      "west": 3.2,
-      "east": 2.8,
-      "south": 3.1
+      "west": 3.18,
+      "east": 2.91,
+      "south": 3.27
      },
      "queueNormalised": {
-      "west": 0.16,
-      "east": 0.14,
-      "south": 0.155
+      "west": 0.1591,
+      "east": 0.1455,
+      "south": 0.1636
      },
      "vehicles": {
-      "west": 1.6,
-      "east": 2.1,
-      "south": 1.6
+      "west": 1.64,
+      "east": 1.91,
+      "south": 1.55
      }
     }
    ],

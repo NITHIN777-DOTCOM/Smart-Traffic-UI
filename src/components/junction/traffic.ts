@@ -15,6 +15,11 @@ import { VEHICLES, type VehicleKind } from './vehicles'
  * The simulation steps in fixed 1/60 s increments of clip time and draws all its randomness
  * from a seeded PRNG that is re-seeded from (seed, clip time) on every seek, so the same seed
  * gives the same animation. Only the look is random: queues and vehicle counts follow the data.
+ *
+ * Live (the clock follows the backend), the scene is built once and then only ever stepped:
+ * vehicles keep their state across decisions, re-sync, reconnects, loop wraps and pauses, and
+ * each step reads just the signal in force now. A frame never simulates more than
+ * MAX_LIVE_FRAME_S, so nothing can jump.
  */
 
 const STEP_S = 1 / 60
@@ -39,8 +44,10 @@ const TURN_SPEED = { left: 48, right: 66, straight: Infinity }
 const FOLLOW_LAT = 24
 /** Only vehicles this close are checked for following (px, squared below). */
 const FOLLOW_RANGE = 260
-/** A jump in clip time larger than this (seek, a backgrounded tab resuming) rebuilds the scene. */
+/** Replay: a jump in clip time larger than this (seek, a backgrounded tab resuming) rebuilds the scene. */
 const MAX_CATCH_UP_S = 3
+/** Live: the most clip time one frame may simulate; a longer gap is skipped, never fast-forwarded. */
+const MAX_LIVE_FRAME_S = 0.25
 
 export interface ArmInput {
   signal: Signal
@@ -61,6 +68,9 @@ export interface VehicleView {
 interface Vehicle extends VehicleView {
   route: Route
   d: number
+  /** Live: `d` before the last step, and where it is drawn (between the two, see updatePoses). */
+  prevD: number
+  drawD: number
   v: number
   cruise: number
   accel: number
@@ -114,6 +124,8 @@ export class TrafficEngine {
   private readonly getInputs: (t: number) => TrafficInputs
   /** Debug: frames drawn in the last second. */
   fps = 0
+  /** Debug: performance.now() when the last frame was drawn (the stress check times frames by it). */
+  lastFrameAt = 0
   private fpsFrames = 0
   private fpsSince = 0
 
@@ -186,16 +198,25 @@ export class TrafficEngine {
 
   private frame(): void {
     if (!this.geometry) return
+    this.lastFrameAt = performance.now()
     const snap = this.clock.getSnapshot()
     const t = this.clock.now()
     const dur = this.clock.duration
-    if (snap.seekId !== this.lastSeekId) this.needsReset = true
+    const seeked = snap.seekId !== this.lastSeekId
     this.lastSeekId = snap.seekId
 
     // Clip time since the last step. The clip looping back to 0:00 is not a jump: traffic carries on.
     let delta = (t - this.simT + dur) % dur
     if (delta > dur - 1) delta = 0 // float noise just behind the clock
-    if (this.needsReset || delta > MAX_CATCH_UP_S) {
+    if (snap.live && !this.needsReset) {
+      // Live: the road is never rebuilt. A re-sync, a gap or a long frame only moves the
+      // simulation's clock: vehicles stay where they are and carry on under the signal now.
+      if (seeked || delta > MAX_LIVE_FRAME_S) {
+        this.simT = t
+        delta = 0
+        for (const v of this.vehicles) v.prevD = v.d
+      }
+    } else if (this.needsReset || seeked || delta > MAX_CATCH_UP_S) {
       this.reset(t)
       delta = 0
     }
@@ -204,7 +225,11 @@ export class TrafficEngine {
       this.simT = (this.simT + STEP_S) % dur
       this.step(this.getInputs(this.simT))
     }
-    this.updatePoses()
+    // Live: draw each vehicle part-way between its last two steps, by how far the clock is into
+    // the next one, so the motion per frame follows the clock exactly instead of whole 1/60 s
+    // steps (0, 1 or 2 of them a frame, depending on frame timing). Replay draws the step itself.
+    const alpha = snap.live ? Math.min(1, (delta - steps * STEP_S) / STEP_S) : 1
+    this.updatePoses(alpha)
     if (this.rosterDirty) {
       this.rosterDirty = false
       this.roster = this.vehicles.map(({ id, kind, color }) => ({ id, kind, color }))
@@ -261,6 +286,7 @@ export class TrafficEngine {
         }
       }
     }
+    for (const v of this.vehicles) v.prevD = v.d
     this.updatePoses()
   }
 
@@ -291,6 +317,8 @@ export class TrafficEngine {
       color,
       route: this.routes[movement.id],
       d,
+      prevD: d,
+      drawD: d,
       v: 0,
       cruise,
       accel: spec.accel,
@@ -317,6 +345,7 @@ export class TrafficEngine {
     const dt = STEP_S
     const vs = this.vehicles
     for (const v of vs) {
+      v.prevD = v.d
       v.route.at(v.d, tmp)
       v.fx = tmp.x
       v.fy = tmp.y
@@ -441,17 +470,19 @@ export class TrafficEngine {
     const entry = -this.routes[MOVEMENTS.find((m) => m.from === arm)!.id].approachLen
     if (last && last.d - last.len - GAP < entry + MAX_LEN + 20) return
     const v = this.newVehicle(arm, 0)
-    v.d = entry + v.len
+    v.d = v.prevD = v.drawD = entry + v.len
     v.v = v.cruise * 0.9
     this.vehicles.push(v)
     this.rosterDirty = true
     this.spawnIn[arm] = input.signal === 'green' ? between(this.rng, 1, 2.4) : between(this.rng, 0.6, 1.4)
   }
 
-  private updatePoses(): void {
+  /** `alpha` 1 draws each vehicle at its step; below 1, part-way from the step before (live). */
+  private updatePoses(alpha = 1): void {
     const px = (n: number) => Math.round(n * 2) / 2
     for (const v of this.vehicles) {
-      v.route.at(v.d - v.len / 2, tmp)
+      v.drawD = alpha >= 1 ? v.d : v.prevD + (v.d - v.prevD) * alpha
+      v.route.at(v.drawD - v.len / 2, tmp)
       v.x = px(tmp.x - tmp.hy * v.lateral)
       v.y = px(tmp.y + tmp.hx * v.lateral)
       v.angle = Math.round((Math.atan2(tmp.hy, tmp.hx) * 180) / Math.PI * 2) / 2
