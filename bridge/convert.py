@@ -171,21 +171,26 @@ def to_ui_decisions(segs: list[dict], rows: list[dict]) -> list[dict]:
     return out
 
 
+def series_point(sel: list[dict], t: float) -> dict:
+    """One series point: the means of the trace rows `sel` (those in [t, t + step))."""
+    return {
+        "t": t,
+        "queue": {LOWER[a]: round(sum(r["queue"]["approx_vehicles"][a] for r in sel) / len(sel), 2)
+                  for a in ARMS},
+        "queueNormalised": {LOWER[a]: round(sum(r["queue"]["normalised"][a] for r in sel) / len(sel), 4)
+                            for a in ARMS},
+        "vehicles": {LOWER[a]: round(sum(r["vehicles"]["detections"][a] for r in sel) / len(sel), 2)
+                     for a in ARMS},
+    }
+
+
 def series(rows: list[dict], clip_s: float, step: float = 5.0) -> list[dict]:
     out = []
     t = 0.0
     while t < clip_s - 1e-6:
         sel = [r for r in rows if t - 1e-6 <= r["t_s"] < t + step - 1e-6]
         if sel:
-            out.append({
-                "t": t,
-                "queue": {LOWER[a]: round(sum(r["queue"]["approx_vehicles"][a] for r in sel) / len(sel), 2)
-                          for a in ARMS},
-                "queueNormalised": {LOWER[a]: round(sum(r["queue"]["normalised"][a] for r in sel) / len(sel), 4)
-                                    for a in ARMS},
-                "vehicles": {LOWER[a]: round(sum(r["vehicles"]["detections"][a] for r in sel) / len(sel), 2)
-                             for a in ARMS},
-            })
+            out.append(series_point(sel, t))
         t += step
     return out
 
