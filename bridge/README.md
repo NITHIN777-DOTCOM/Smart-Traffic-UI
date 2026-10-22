@@ -37,7 +37,7 @@ The model comes from the PPO repo's **deployment manifest**,
 anywhere in the bridge. The manifest's SHA-256 and the chosen entry are recorded in each run's
 `manifest.json` and in `public/data/run_info.json`.
 
-The checkpoint is loaded from eng/ (the deployment manifest is copied there too), always with `device="cpu"` (the rush_hour
+The checkpoint is loaded from engine/ (the deployment manifest is copied there too), always with `device="cpu"` (the rush_hour
 checkpoints store `"cuda"`).
 
 ### Reward label
