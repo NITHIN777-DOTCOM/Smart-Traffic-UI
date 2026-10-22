@@ -125,6 +125,11 @@ def build_replay_config(cfg: dict, run_dir: Path) -> tuple[Path, dict, dict]:
 # setting is in it only if the decisions on the same 2 minutes of footage match the default
 # (PHASE2_REPORT.md). Keys: perception_stride (frames per observation), detector_imgsz (YOLO
 # input size for the vehicle detector; unset = Ultralytics' 640).
+#
+# Checked on the first 120 s (PPO, 4 decisions) against the default run, 2026-10-23: none of
+# perception_stride 10, detector_imgsz 480 or detector_imgsz 320 keeps the decisions (2, 0 and 1
+# of 4 the same), so "pi" changes nothing in the model. On a Pi the live loop's frame dropping
+# absorbs the slower CPU instead, and the package ships lighter browser clips.
 PRESETS = {
     "default": {},
     "pi": {},
