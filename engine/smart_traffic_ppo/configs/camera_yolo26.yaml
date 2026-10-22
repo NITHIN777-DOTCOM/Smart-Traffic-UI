@@ -1,0 +1,30 @@
+# Isolated perception profile for the YOLO26n open-loop replay adapter.
+# Supply the approved official weights at this explicit path before running.
+vehicle_weights_path: models/yolo26n.pt
+lane_weights_path: lane_weight.pt
+strict_model_loading: true
+strict_calibration: true
+device: cpu
+tracker: bytetrack.yaml
+# ByteTrack receives lower-confidence boxes for association. VehicleRecord
+# observations use the separate reporting threshold below.
+tracker_confidence_threshold: 0.10
+track_confidence_threshold: 0.25
+lane_confidence_threshold: 0.30
+accepted_vehicle_names:
+  - bicycle
+  - car
+  - motorcycle
+  - bus
+  - truck
+logging:
+  enabled: false
+calibration:
+  # Per-view values live in replay_yolo26.yaml. No geometry is asserted here.
+  assumed_pixels_per_metre: 25.0
+  lane_width_px: null
+  lane_width_m: null
+  homography_src_points_px: null
+  homography_dst_points_m: null
+incident_stopped_frames: 300
+stop_speed_px_s: 5.0

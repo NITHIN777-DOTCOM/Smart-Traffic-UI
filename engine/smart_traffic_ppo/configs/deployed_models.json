@@ -1,0 +1,63 @@
+{
+  "about": "Which trained PPO model ships, per scenario. Every entry point that needs 'the model' defaults to this file (src.utils.paths.get_deployed_model). To promote a new model: export its ONNX, run scripts/compare_retrain.py against the current entry, and change the file names here. Paths are relative to the models directory. See HANDOVER_V2.md.",
+  "updated": "2026-10-18",
+  "default_scenario": "rush_hour",
+  "default_reason": "A site rarely knows its traffic regime. In results/cross_scenario/MATRIX.md the rush_hour model is the only one that beats longest_queue_first on both throughput and time-averaged queue in 5 of 6 scenarios (its one loss: throughput on video_detrac, 558 vs 584). It was trained on a 4x demand ramp, so it has seen light and heavy traffic. The normal model, the previous default, falls to 474 vs 531 in rush hour. When the regime IS known, use that scenario's entry: each model is best or near-best on its own scenario.",
+  "runner_contract": {
+    "state_dim": 131,
+    "onnx_normalization": "folded",
+    "untrained_inputs": "neutralize",
+    "decision_cadence": "phase-end",
+    "note": "Must match configs/intersection*.yaml; the runner refuses an ONNX whose untrained_inputs differs from its config."
+  },
+  "scenarios": {
+    "rush_hour": {
+      "checkpoint": "ppo_rush_hour_mlp_aligned_rand_101_final.pth",
+      "onnx": "ppo_rush_hour_mlp_aligned_rand_101_final.onnx",
+      "reward_config": "configs/reward.yaml",
+      "replaces": "ppo_rush_hour_mlp_curriculum_seed_101_best.pth",
+      "evidence": ["results/retrain_compare/rush_hour.md", "results/ground_truth/rush_hour.md"],
+      "summary": {"throughput": 533.5, "throughput_old": 474.7, "queue": 0.901, "queue_old": 1.060, "wait": 0.786, "wait_old": 0.861}
+    },
+    "normal": {
+      "checkpoint": "ppo_normal_mlp_aligned_rand_101_final.pth",
+      "onnx": "ppo_normal_mlp_aligned_rand_101_final.onnx",
+      "reward_config": "configs/reward.yaml",
+      "replaces": "ppo_normal_mlp_best.pth",
+      "evidence": ["results/retrain_compare/normal.md", "results/retrain_compare/vs_deployed/normal.md", "results/ground_truth/normal.md"],
+      "summary": {"throughput": 445.5, "throughput_old": 383.8, "queue": 0.242, "queue_old": 0.589, "wait": 0.336, "wait_old": 0.882}
+    },
+    "unequal": {
+      "checkpoint": "ppo_unequal_mlp_aligned_rand_101_final.pth",
+      "onnx": "ppo_unequal_mlp_aligned_rand_101_final.onnx",
+      "reward_config": "configs/reward.yaml",
+      "replaces": "ppo_unequal_mlp_curriculum_seed_101_best.pth",
+      "evidence": ["results/retrain_compare/unequal.md", "results/ground_truth/unequal.md"],
+      "summary": {"throughput": 459.8, "throughput_old": 356.0, "queue": 0.177, "queue_old": 0.626, "wait": 0.260, "wait_old": 0.758}
+    },
+    "emergency": {
+      "checkpoint": "ppo_emergency_mlp_aligned_rand_101_final.pth",
+      "onnx": "ppo_emergency_mlp_aligned_rand_101_final.onnx",
+      "reward_config": "configs/reward.yaml",
+      "replaces": "ppo_emergency_mlp_curriculum_seed_101_best.pth",
+      "evidence": ["results/retrain_compare/emergency.md", "results/ground_truth/emergency.md"],
+      "summary": {"throughput": 452.4, "throughput_old": 371.9, "queue": 0.277, "queue_old": 0.732, "wait": 0.471, "wait_old": 0.876, "emergency_wait": 0.450, "emergency_wait_old": 0.842}
+    },
+    "heavy": {
+      "checkpoint": "ppo_heavy_mlp_aligned_rand_101_final.pth",
+      "onnx": "ppo_heavy_mlp_aligned_rand_101_final.onnx",
+      "reward_config": "configs/reward_high_demand.yaml",
+      "replaces": "ppo_heavy_mlp_curriculum_seed_101_best.pth",
+      "evidence": ["results/retrain_compare/heavy.md", "results/ground_truth/heavy.md"],
+      "summary": {"throughput": 611.4, "throughput_old": 586.1, "queue": 1.668, "queue_old": 1.648, "wait": 0.919, "wait_old": 0.918}
+    },
+    "video_detrac": {
+      "checkpoint": "ppo_video_detrac_mlp_aligned_rand_101_final.pth",
+      "onnx": "ppo_video_detrac_mlp_aligned_rand_101_final.onnx",
+      "reward_config": "configs/reward_high_demand.yaml",
+      "replaces": null,
+      "evidence": ["results/retrain_compare/video_detrac.md", "results/ground_truth/video_detrac.md"],
+      "summary": {"throughput": 591.1, "queue": 1.171, "wait": 0.906}
+    }
+  }
+}

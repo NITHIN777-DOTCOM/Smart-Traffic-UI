@@ -1,12 +1,18 @@
 # Bridge settings. The PPO repository path lives HERE and nowhere else.
 # Override at run time with the environment variable PPO_REPO.
+# Only scripts/sync_engine.py (copies the model into engine/), swap_model.py and convert.py
+# (SUMO results via `git show`) read it; replays and the live server run engine/.
 ppo_repo: C:\Users\Juju\Desktop\Smart-Traffic-PPO
-# App folder inside the PPO repo (relative to ppo_repo).
+# App folder inside the PPO repo and inside engine/.
 ppo_app_subdir: smart_traffic_ppo
+# The model code the bridge runs: `engine` = engine/<ppo_app_subdir>/ in this repo, checked
+# file by file against engine/ENGINE_SOURCE.md before every run.
+code_source: engine
+engine_dir: engine
 
-# PPO repo commit the bridge is pinned to. run_replay.py refuses to run against any other
-# HEAD (pass --allow-other-commit to override), and convert.py reads the simulation results
-# at exactly this commit (`git show <commit>:<path>`).
+# PPO repo commit the bridge is pinned to. engine/ENGINE_SOURCE.md should name the same commit
+# (run_replay.py warns if not), and convert.py reads the simulation results at exactly this
+# commit (`git show <commit>:<path>`).
 ppo_commit: dfd7c5ec02a8eb94858c7c1cd9c858b863feedad
 
 # Model for --mode ppo: chosen by the PPO repo's deployment manifest

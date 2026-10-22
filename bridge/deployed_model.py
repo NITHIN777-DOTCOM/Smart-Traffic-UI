@@ -50,10 +50,10 @@ def select(cfg: dict, scenario: str | None = None) -> dict:
         raise SystemExit(f"scenario {chosen!r} not in the deployment manifest "
                          f"(have: {', '.join(sorted(scenarios))})")
     entry = scenarios[chosen]
-    # File names in the manifest are relative to the PPO repo's models directory.
+    # File names in the manifest are relative to the models directory (engine/ by default).
     ckpt = (ppo_app(cfg) / "models" / entry["checkpoint"]).resolve()
     if not ckpt.is_file():
-        raise SystemExit(f"manifest checkpoint missing: {ckpt} (run `git lfs pull` in the PPO repo)")
+        raise SystemExit(f"manifest checkpoint missing: {ckpt} (run scripts/sync_engine.py)")
     return {
         "scenario": chosen,
         "scenario_source": "--scenario" if scenario else "manifest default_scenario",

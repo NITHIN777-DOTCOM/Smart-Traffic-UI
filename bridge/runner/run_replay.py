@@ -21,8 +21,8 @@ phase_topology and SignalProgram, and drives them on a FIXED decision cadence of
     timing (no signal visible in footage)"). Perception still runs so counts exist.
 
 Recorded footage is OPEN LOOP: actions do not change the frames. Outputs go to
-bridge/out/<mode>_<timestamp>/ (trace.jsonl + manifest.json). Nothing is written to the
-PPO repo; its git status is checked before and after.
+bridge/out/<mode>_<timestamp>/ (trace.jsonl + manifest.json). The PPO code runs from
+engine/ (a copy checked against engine/ENGINE_SOURCE.md); Santhosh's repo is not used.
 """
 from __future__ import annotations
 
@@ -37,9 +37,9 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from bridge_common import (ARMS, ASSUMED_LABEL, BRIDGE_DIR, CONFIG_PATH, assert_ppo_clean,  # noqa: E402
-                           assert_ppo_commit, assumed_last_green_end, bridge_git, csv_aspects,
-                           file_sha256, load_config, read_assumed_csv, ui_path)
+from bridge_common import (ARMS, ASSUMED_LABEL, BRIDGE_DIR, CONFIG_PATH, assumed_last_green_end,  # noqa: E402
+                           bridge_git, csv_aspects, file_sha256, load_config, read_assumed_csv, ui_path,
+                           verify_engine)
 import deployed_model  # noqa: E402
 import lqf  # noqa: E402
 import ppo_env  # noqa: E402
@@ -66,8 +66,6 @@ def parse_args(argv=None):
     ap.add_argument("--max-seconds", type=float, default=None, help="stop after this much clip time")
     ap.add_argument("--out", default=None, help="run folder (default bridge/out/<mode>_<timestamp>)")
     ap.add_argument("--label", default="", help="free-text note stored in the manifest")
-    ap.add_argument("--allow-other-commit", action="store_true",
-                    help="run even if the PPO repo HEAD is not bridge.yaml's ppo_commit")
     return ap.parse_args(argv)
 
 
@@ -160,8 +158,11 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     cfg = load_config()
     app = ppo_env.prepare(cfg)          # may re-exec with PYTHONDONTWRITEBYTECODE=1
-    assert_ppo_clean(cfg, "run start")
-    head = assert_ppo_commit(cfg, args.allow_other_commit)
+    engine = verify_engine(cfg)        # engine/ must match engine/ENGINE_SOURCE.md byte for byte
+    head = engine["commit"]
+    print(f"[replay] engine/ verified: {engine['files']} files from PPO commit {head[:12]}")
+    if cfg.get("ppo_commit") and head != cfg["ppo_commit"]:
+        print(f"[replay] WARNING: engine commit {head[:12]} != bridge.yaml ppo_commit {cfg['ppo_commit'][:12]}")
     seeds = seed_everything(cfg)
     git_at_start = bridge_git()  # the code that actually runs, before anyone can commit mid-run
 
@@ -184,7 +185,7 @@ def main(argv=None) -> int:
         "bridge/config/calibration.yaml": BRIDGE_DIR / "config" / "calibration.yaml",
         "bridge/data/assumed_signals.csv": ui_path(cfg["assumed_signals_csv"]),
         "resolved_replay_config.yaml": replay_path,
-        f"{cfg.get('ppo_app_subdir', 'smart_traffic_ppo')}/{replay['camera_config']}": app / replay["camera_config"],
+        f"engine/{cfg.get('ppo_app_subdir', 'smart_traffic_ppo')}/{replay['camera_config']}": app / replay["camera_config"],
     }
     # Hashed now, not at the end: a file edited mid-run must not be recorded as the one used.
     config_sha256 = {k: file_sha256(p) for k, p in config_files.items()}
@@ -491,7 +492,6 @@ def main(argv=None) -> int:
                       f"{rate:.2f} steps/s greens={row['green_arms']}", flush=True)
 
     wall_s = time.time() - started_wall
-    assert_ppo_clean(cfg, f"after {args.mode} run")
     lat = np.asarray(latencies[1:] or latencies, dtype=float)
     media_report = {}
     report_path = ui_path(cfg["normalised_videos_dir"]) / "media_report.json"
@@ -530,8 +530,9 @@ def main(argv=None) -> int:
         "reproducibility": {**seeds, "bridge_git": git_at_start,
                             "config_sha256": config_sha256,
                             "platform": platform.platform()},
+        # The code that ran: engine/ (a verified copy of the PPO repo at `commit`).
         "ppo_repo": {"path": str(ppo_env.ppo_app(cfg)), "commit": head, "pinned_commit": cfg.get("ppo_commit"),
-                     "git_status_clean": True},
+                     "code_source": "engine", "engine_files_verified": engine["files"]},
         "controller": ({"governor": cfg.get("governor"), "legal_mask": cfg.get("legal_mask"),
                         "untrained_inputs": cfg.get("untrained_inputs"),
                         "untrained_inputs_neutralised": int(untrained.sum()) if untrained is not None else 0,

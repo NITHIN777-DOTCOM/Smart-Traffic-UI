@@ -47,8 +47,56 @@ def ppo_repo(cfg: dict) -> Path:
     return Path(cfg["ppo_repo"]).resolve()
 
 
-def ppo_app(cfg: dict) -> Path:
+ENGINE_SOURCE_MD = UI_ROOT / "engine" / "ENGINE_SOURCE.md"
+
+
+def engine_app(cfg: dict) -> Path:
+    """engine/smart_traffic_ppo/: the copied model the bridge runs (scripts/sync_engine.py)."""
+    return ui_path(cfg.get("engine_dir", "engine")) / cfg.get("ppo_app_subdir", "smart_traffic_ppo")
+
+
+def ppo_app(cfg: dict, source: str | None = None) -> Path:
+    """The smart_traffic_ppo folder whose code the bridge runs.
+
+    `engine` (bridge.yaml `code_source`, the default) is this repo's copy; `ppo_repo` is
+    Santhosh's working tree, used only by sync_engine.py.
+    """
+    source = source or cfg.get("code_source", "engine")
+    if source == "engine":
+        return engine_app(cfg)
     return ppo_repo(cfg) / cfg.get("ppo_app_subdir", "smart_traffic_ppo")
+
+
+def read_engine_source(path: Path = ENGINE_SOURCE_MD) -> dict:
+    """Commit and (file, sha256) rows recorded in engine/ENGINE_SOURCE.md."""
+    if not path.is_file():
+        raise SystemExit(f"BLOCKER: {path} missing (run bridge/scripts/sync_engine.py)")
+    commit, files = None, []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("- Commit: `"):
+            commit = line.split("`")[1]
+        elif line.startswith("| `"):
+            cells = [c.strip().strip("`") for c in line.strip("|").split("|")]
+            files.append((cells[0], cells[2]))
+    if not commit or not files:
+        raise SystemExit(f"BLOCKER: {path} has no commit or file table")
+    return {"commit": commit, "files": files}
+
+
+def verify_engine(cfg: dict) -> dict:
+    """Every engine/ file must match ENGINE_SOURCE.md; returns {commit, files}."""
+    src = read_engine_source()
+    app = engine_app(cfg)
+    bad = []
+    for rel, digest in src["files"]:
+        path = app / rel
+        if not path.is_file():
+            bad.append(f"missing {rel}")
+        elif file_sha256(path) != digest:
+            bad.append(f"changed {rel}")
+    if bad:
+        raise SystemExit("BLOCKER: engine/ does not match ENGINE_SOURCE.md:\n  " + "\n  ".join(bad))
+    return {"commit": src["commit"], "files": len(src["files"])}
 
 
 def ppo_git_status(cfg: dict) -> str:

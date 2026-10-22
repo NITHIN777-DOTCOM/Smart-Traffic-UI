@@ -1,4 +1,4 @@
-"""Run PPO-repo code safely: read-only import via sys.path, outputs redirected.
+"""Run the PPO code (engine/) safely: import via sys.path, outputs redirected.
 
 Every process that imports the PPO repo's code must call `prepare()` before the
 first PPO import. It guarantees PYTHONDONTWRITEBYTECODE=1 for this process (by
@@ -50,8 +50,7 @@ def prepare(cfg: dict | None = None) -> Path:
     cfg = cfg or load_config()
     app = ppo_app(cfg)
     if not (app / "src").is_dir():
-        raise SystemExit(f"PPO app folder not found: {app} (set ppo_repo in bridge/config/bridge.yaml "
-                         "or the PPO_REPO environment variable)")
+        raise SystemExit(f"PPO app folder not found: {app} (engine/ missing? run bridge/scripts/sync_engine.py)")
     if str(app) not in sys.path:
         sys.path.insert(0, str(app))
     return app
