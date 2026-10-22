@@ -64,7 +64,7 @@ if [[ "$state" != "running" ]]; then
   exit 1
 fi
 
-IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
 echo
 echo "Smart Traffic is running."
 echo "  On this device:            http://localhost:$PORT"
