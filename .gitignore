@@ -68,3 +68,7 @@ __pycache__/
 bridge/models/*
 !bridge/models/.gitkeep
 *.mp4
+
+# Pendrive package (bridge/scripts/make_pendrive.ps1) and the start scripts' PID/log folder
+pendrive/
+run/

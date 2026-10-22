@@ -28,6 +28,8 @@ def parse_args(argv=None):
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--mode", choices=("ppo", "lqf", "round_robin"), default="ppo", help="mode at start-up")
     ap.add_argument("--scenario", default=None, help="deployment-manifest entry (default: its default_scenario)")
+    ap.add_argument("--preset", choices=("default", "pi"), default="default",
+                    help="performance settings: default, or pi (lighter; start.sh picks it on ARM)")
     ap.add_argument("--clip-s", type=float, default=None,
                     help="testing only: loop the clips after this many seconds instead of the full clip")
     return ap.parse_args(argv)
