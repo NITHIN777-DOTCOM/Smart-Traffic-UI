@@ -70,17 +70,18 @@ export interface ModeChange {
 
 export type MetricsRange = 'clip' | 'session'
 
+/** `null` where the source has no definition (live replay: open-loop footage has no causal wait or throughput). */
 export interface ArmSummary {
-  throughputPerH: number
-  avgWaitS: number
+  throughputPerH: number | null
+  avgWaitS: number | null
   /** Fractions of the range spent in each signal state; sum to 1. */
   share: Record<Signal, number>
 }
 
 export interface ControllerSummary {
-  avgWaitS: number
+  avgWaitS: number | null
   avgQueue: number
-  throughputPerH: number
+  throughputPerH: number | null
   switchesPerH: number
   vehiclesDetected: number
   perArm: Record<Arm, ArmSummary>
@@ -91,8 +92,8 @@ export interface Metrics {
   horizonS: number
   ppo: ControllerSummary
   roundRobin: ControllerSummary
-  /** Total vehicles queued across all arms, sampled over the range. */
-  queueSeries: { t: number; ppo: number; roundRobin: number }[]
+  /** Total vehicles queued across all arms, sampled over the range (null while that controller was not running). */
+  queueSeries: { t: number; ppo: number | null; roundRobin: number | null }[]
   /** Each controller's decisions in the range, oldest first. */
   decisions: { ppo: Decision[]; roundRobin: Decision[] }
 }
@@ -432,4 +433,8 @@ export interface DataSource {
   onModeChange(cb: (m: Mode) => void): () => void
   /** Modes this source can run; a recorded source without an LQF run reports lqf: false. */
   getAvailableModes(): Promise<Record<Mode, boolean>>
+  /** True for the live backend: the clock follows the server and cannot be paused or seeked. */
+  readonly live?: boolean
+  /** Live sources: how often evidence (observed metrics, series) should be re-fetched. */
+  readonly evidencePollMs?: number
 }

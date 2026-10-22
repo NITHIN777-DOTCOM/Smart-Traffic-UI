@@ -45,5 +45,10 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
+    // `npm run dev` next to bridge/run_live.ps1: the API and the decision socket go to the backend.
+    proxy: {
+      '/api': 'http://127.0.0.1:8000',
+      '/ws': { target: 'ws://127.0.0.1:8000', ws: true },
+    },
   },
 })

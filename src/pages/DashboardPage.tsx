@@ -33,7 +33,8 @@ const INACTIVE_OPACITY = 0.4
 const summaryKey = (mode: Mode) => (mode === 'round_robin' ? 'roundRobin' : 'ppo')
 
 export function DashboardPage() {
-  return dataSourceKind === 'static' ? <EvidenceDashboard /> : <SimulatedDashboard />
+  // The live backend feeds the same evidence dashboard (observed metrics and series, live).
+  return dataSourceKind === 'mock' ? <SimulatedDashboard /> : <EvidenceDashboard />
 }
 
 /** Mock / API metrics: simulated queues, waits and throughput for both controllers. */
@@ -97,7 +98,9 @@ function KpiTile({ def, m }: { def: MetricDef; m: Metrics }) {
   const rr = def.pick(m.roundRobin)
   let sub: string
   let good = false
-  if (def.compare === 'lower' || def.compare === 'higher') {
+  if (ppo === null || rr === null) {
+    sub = '—'
+  } else if (def.compare === 'lower' || def.compare === 'higher') {
     const pct = rr === 0 ? 0 : Math.round(((ppo - rr) / rr) * 100)
     good = def.compare === 'lower' ? pct < 0 : pct > 0
     sub = `${pct < 0 ? '↓' : '↑'} ${Math.abs(pct)}% vs round robin`
@@ -109,7 +112,7 @@ function KpiTile({ def, m }: { def: MetricDef; m: Metrics }) {
   return (
     <div className="tile kpi">
       <span className="kpi-label">{def.label}</span>
-      <span className="kpi-value num">{def.format(ppo)}</span>
+      <span className="kpi-value num">{ppo === null ? '—' : def.format(ppo)}</span>
       <span className={`kpi-sub ${good ? 'good' : 'muted'}`}>{sub}</span>
     </div>
   )

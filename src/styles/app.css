@@ -365,6 +365,51 @@ a.brand {
   cursor: pointer;
 }
 
+/* Live backend: the clock follows the server, so its controls are inert. */
+.btn-icon:disabled,
+.scrub input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-icon:disabled:hover {
+  border-color: var(--border);
+}
+
+.live-label {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--sig-red);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  vertical-align: 2px;
+}
+
+/* Shown only while the live backend cannot be reached. */
+.backend-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 50;
+  max-width: calc(100vw - 32px);
+  padding: 12px 18px;
+  border-radius: var(--radius-button-lg);
+  border: 2px solid var(--sig-red);
+  background: var(--sig-red-off);
+  color: var(--text);
+  font-size: 14px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+.backend-banner code {
+  font-family: var(--font-mono, monospace);
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

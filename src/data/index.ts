@@ -17,8 +17,11 @@ export const clock = new ClipClock(CLIP_S)
 export type DataSourceKind = 'static' | 'mock' | 'api'
 
 const requested = import.meta.env.VITE_DATA_SOURCE
-/** `static` (recorded runs in public/data/) unless VITE_DATA_SOURCE says `mock` or `api`. */
-export const dataSourceKind: DataSourceKind = requested === 'api' || requested === 'mock' ? requested : 'static'
+/**
+ * `api` (the live backend, bridge/run_live.ps1) unless VITE_DATA_SOURCE says `static`
+ * (recorded runs in public/data/) or `mock`.
+ */
+export const dataSourceKind: DataSourceKind = requested === 'static' || requested === 'mock' ? requested : 'api'
 
 const sources = new Map<string, DataSource>()
 
@@ -26,11 +29,14 @@ const sources = new Map<string, DataSource>()
 export function sourceFor(node: NodeDef): DataSource {
   let s = sources.get(node.id)
   if (!s) {
-    if (dataSourceKind === 'api') s = new ApiDataSource(node.apiBaseUrl)
-    else if (dataSourceKind === 'mock') s = new MockDataSource(clock, node.id)
+    if (dataSourceKind === 'mock') s = new MockDataSource(clock, node.id)
     else {
       if (!node.dataDir) throw new Error(`${node.id} has no data folder (planned node)`)
-      s = new StaticDataSource(clock, `${DATA_ROOT}${node.dataDir}`, node.id)
+      // The live source still reads the node's recorded reference material from its data folder.
+      s =
+        dataSourceKind === 'api'
+          ? new ApiDataSource(clock, node.apiBaseUrl, `${DATA_ROOT}${node.dataDir}`)
+          : new StaticDataSource(clock, `${DATA_ROOT}${node.dataDir}`, node.id)
     }
     sources.set(node.id, s)
   }

@@ -298,6 +298,7 @@ def test_ws_messages_match_types_and_cadence(live):
         v["at"] = "2026-10-22T12:00:00+05:30"
     sample["status"].pop("lastSwitch", None)
     sample["hello"].update(startedAt="2026-10-22T12:00:00+05:30")
+    sample["evidence"]["observed"]["generatedAt"] = "2026-10-22T12:00:00+05:30"
     FIXTURE.write_text(json.dumps(sample, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 

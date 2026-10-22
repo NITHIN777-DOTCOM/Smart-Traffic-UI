@@ -12,6 +12,7 @@ recorded traffic does not respond to the signal): avgWaitS and throughputPerH ar
 from __future__ import annotations
 
 from collections import Counter
+from datetime import datetime
 
 import convert
 from bridge_common import ARMS, ASSUMED_LABEL
@@ -111,7 +112,7 @@ def observed(rows: list[dict], cfg: dict, latency: dict | None, provisional: boo
     return {
         "label": LIVE_LABEL,
         "note": LIVE_NOTE,
-        "generatedAt": None,
+        "generatedAt": datetime.now().astimezone().isoformat(timespec="seconds"),
         "clipS": clip_s,
         "calibration": "uncalibrated",
         "openLoop": True,

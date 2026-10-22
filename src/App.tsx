@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom'
+import { BackendBanner } from './components/BackendBanner'
 import { CityBackdrop } from './components/city/CityBackdrop'
 import { Header } from './components/Header'
 import { WhyPpoPanel } from './components/WhyPpoPanel'
@@ -48,6 +49,7 @@ export function App() {
       </Routes>
       {/* Outside the routes: stays fixed while the pages change behind it. */}
       <WhyPpoPanel />
+      <BackendBanner />
     </>
   )
 }

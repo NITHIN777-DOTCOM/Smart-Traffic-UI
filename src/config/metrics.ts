@@ -7,8 +7,8 @@ import type { ControllerSummary, Metrics } from '../data/types'
 export interface MetricDef {
   id: string
   label: string
-  /** Value for one controller's summary. */
-  pick: (s: ControllerSummary) => number
+  /** Value for one controller's summary; null when the source has no definition for it (shown as —). */
+  pick: (s: ControllerSummary) => number | null
   format: (v: number) => string
   /**
    * How to compare against round robin:

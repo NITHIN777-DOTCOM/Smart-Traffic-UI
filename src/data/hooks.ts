@@ -50,10 +50,10 @@ export function useMetrics(range: MetricsRange) {
   return useResource<Metrics>(() => source.getMetrics(range), range)
 }
 
-/** Recorded-run provenance and results (static source only; null otherwise). */
+/** Recorded-run provenance and results (static and live sources; null for mock). Live: re-fetched as it fills up. */
 export function useEvidence() {
   const { source } = useNode()
-  return useResource<Evidence | null>(() => source.getEvidence(), source)
+  return useResource<Evidence | null>(() => source.getEvidence(), source, source.evidencePollMs)
 }
 
 /** Which modes this node can run (LQF is off until its replay exists). */

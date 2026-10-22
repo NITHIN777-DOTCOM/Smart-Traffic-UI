@@ -1,12 +1,19 @@
 /**
  * Shared playback clock for the 10-minute demo clips. The three videos, the
  * decision timeline and the junction animation all read time from here.
+ * With the live backend it follows the server's clip time (`follow`) and the
+ * viewer cannot pause or seek it.
  */
+/** Following the server: a gap larger than this is a jump (hard-sync the videos), not drift. */
+const FOLLOW_JUMP_S = 2
+
 export interface ClockSnapshot {
   t: number
   playing: boolean
   /** Increments on every seek so followers can hard-sync. */
   seekId: number
+  /** Following the live backend's clip time. */
+  live: boolean
 }
 
 export class ClipClock {
@@ -15,6 +22,7 @@ export class ClipClock {
   private startedAt = performance.now()
   private playing = true
   private seekId = 0
+  private following = false
   private snap: ClockSnapshot
   private listeners = new Set<() => void>()
 
@@ -49,15 +57,36 @@ export class ClipClock {
     return this.playing
   }
 
+  /** True while the clock follows the live backend. */
+  get live(): boolean {
+    return this.following
+  }
+
+  /**
+   * Live: the server says its clip is at `t` now. Small differences are absorbed silently;
+   * a jump (start, loop restart, reconnect) counts as a seek so the videos hard-sync.
+   */
+  follow(t: number): void {
+    const jump = !this.following || Math.abs(this.now() - t) > FOLLOW_JUMP_S
+    this.following = true
+    this.playing = true
+    this.base = Math.min(Math.max(t, 0), this.duration - 0.01)
+    this.startedAt = performance.now()
+    if (jump) {
+      this.seekId++
+      this.emit()
+    }
+  }
+
   play(): void {
-    if (this.playing) return
+    if (this.following || this.playing) return
     this.startedAt = performance.now()
     this.playing = true
     this.emit()
   }
 
   pause(): void {
-    if (!this.playing) return
+    if (this.following || !this.playing) return
     this.base = this.now()
     this.playing = false
     this.emit()
@@ -69,6 +98,7 @@ export class ClipClock {
   }
 
   seek(t: number): void {
+    if (this.following) return
     this.base = Math.min(Math.max(t, 0), this.duration - 0.01)
     this.startedAt = performance.now()
     this.seekId++
@@ -83,7 +113,7 @@ export class ClipClock {
   getSnapshot = (): ClockSnapshot => this.snap
 
   private read(): ClockSnapshot {
-    return { t: this.now(), playing: this.playing, seekId: this.seekId }
+    return { t: this.now(), playing: this.playing, seekId: this.seekId, live: this.following }
   }
 
   private emit(): void {

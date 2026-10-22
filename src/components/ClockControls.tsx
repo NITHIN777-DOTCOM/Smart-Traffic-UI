@@ -2,7 +2,10 @@ import { clock } from '../data'
 import { useClock } from '../data/hooks'
 import { formatClock } from '../data/signals'
 
-/** Play/pause and the time readout for the shared clip clock. */
+/**
+ * Play/pause and the time readout for the shared clip clock. Live, the clock follows the
+ * backend: the button is disabled and the readout shows the server's clip time.
+ */
 export function ClockControls() {
   const snap = useClock()
   return (
@@ -10,7 +13,9 @@ export function ClockControls() {
       <button
         type="button"
         className="btn-icon"
-        aria-label={snap.playing ? 'Pause playback' : 'Play'}
+        aria-label={snap.live ? 'Live: playback follows the backend' : snap.playing ? 'Pause playback' : 'Play'}
+        title={snap.live ? 'Live: the clips play on the backend and cannot be paused here' : undefined}
+        disabled={snap.live}
         onClick={() => clock.toggle()}
       >
         {snap.playing ? (
@@ -25,13 +30,14 @@ export function ClockControls() {
         )}
       </button>
       <span className="time-readout num">
+        {snap.live && <span className="live-label">LIVE</span>}
         {formatClock(snap.t)} / {formatClock(clock.duration)}
       </span>
     </div>
   )
 }
 
-/** Seek bar for the shared clip clock; every view follows it. */
+/** Seek bar for the shared clip clock; every view follows it. Disabled live (the backend owns the clock). */
 export function ClockScrub({ label = 'Seek the clip' }: { label?: string }) {
   const snap = useClock()
   return (
@@ -43,6 +49,7 @@ export function ClockScrub({ label = 'Seek the clip' }: { label?: string }) {
         max={clock.duration}
         step={1}
         value={Math.floor(snap.t)}
+        disabled={snap.live}
         onChange={(e) => clock.seek(Number(e.target.value))}
       />
     </label>
