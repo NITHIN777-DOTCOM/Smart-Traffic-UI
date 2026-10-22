@@ -365,3 +365,41 @@ def test_clip_loops_and_keeps_running(live):
     assert segs[0]["t"] <= 0  # the segment carried over from the previous loop
     assert engine.live()["errors"] == 0
     assert (engine.out_dir / "trace.jsonl").stat().st_size > 0
+
+
+def test_pause_freezes_the_loop_and_resume_continues(live):
+    client, engine = live
+    assert wait_for(lambda: engine.live()["clipT"] > 20)
+    with client.websocket_connect("/ws/decisions") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        r = client.post("/api/pause")
+        assert r.status_code == 200 and r.json()["paused"] is True
+        for _ in range(5000):
+            msg = ws.receive_json()
+            if msg.get("type") == "paused":
+                assert msg["paused"] is True
+                break
+        else:
+            pytest.fail("no paused message")
+    frozen = engine.live()
+    rows_before = len(engine.session_rows())
+    time.sleep(1.0)  # 60 s of clip time at this speed
+    after = engine.live()
+    assert after["clipT"] == frozen["clipT"] and after["steps"] == frozen["steps"]
+    assert len(engine.session_rows()) == rows_before
+    assert client.get("/api/live").json()["paused"] is True
+    assert client.post("/api/pause").json()["paused"] is True  # idempotent
+    assert client.post("/api/mode", json={"mode": "lqf"}).status_code == 409
+
+    r = client.post("/api/resume")
+    assert r.status_code == 200 and r.json()["paused"] is False
+    assert wait_for(lambda: len(engine.session_rows()) > rows_before + 5)
+    nxt = engine.session_rows()[rows_before]
+    # The loop carries on from the same frame: the next row is one perception step later
+    # (a catch-up after the paused wall time would have dropped ~60 s of frames here).
+    assert 0 < nxt["t_s"] - frozen["clipT"] < 0.5, (frozen["clipT"], nxt["t_s"])
+    # The 30 s decision cadence runs straight through the pause.
+    assert wait_for(lambda: engine.live()["clipT"] > frozen["clipT"] + 35)
+    times = [r["t_s"] for r in engine.loop_rows() if r["decision_point"]]
+    assert all(abs((b - a) - 30.0) < 0.5 for a, b in zip(times, times[1:])), times
+    assert client.post("/api/resume").json()["paused"] is False  # idempotent

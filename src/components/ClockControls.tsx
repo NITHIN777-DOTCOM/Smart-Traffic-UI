@@ -4,7 +4,8 @@ import { formatClock } from '../data/signals'
 
 /**
  * Play/pause and the time readout for the shared clip clock. Live, the clock follows the
- * backend: the button is disabled and the readout shows the server's clip time.
+ * backend: the button pauses the model loop on the server (videos, decisions and signal
+ * timers freeze together) and the readout shows the server's clip time.
  */
 export function ClockControls() {
   const snap = useClock()
@@ -13,9 +14,10 @@ export function ClockControls() {
       <button
         type="button"
         className="btn-icon"
-        aria-label={snap.live ? 'Live: playback follows the backend' : snap.playing ? 'Pause playback' : 'Play'}
-        title={snap.live ? 'Live: the clips play on the backend and cannot be paused here' : undefined}
-        disabled={snap.live}
+        aria-label={
+          snap.live ? (snap.playing ? 'Pause the live model' : 'Resume the live model') : snap.playing ? 'Pause playback' : 'Play'
+        }
+        title={snap.live ? 'Pauses the model on the backend: feeds, decisions and signals freeze together' : undefined}
         onClick={() => clock.toggle()}
       >
         {snap.playing ? (
@@ -30,7 +32,7 @@ export function ClockControls() {
         )}
       </button>
       <span className="time-readout num">
-        {snap.live && <span className="live-label">LIVE</span>}
+        {snap.live && <span className="live-label">{snap.playing ? 'LIVE' : 'PAUSED'}</span>}
         {formatClock(snap.t)} / {formatClock(clock.duration)}
       </span>
     </div>

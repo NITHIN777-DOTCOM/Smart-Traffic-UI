@@ -4,7 +4,11 @@ A background thread owns the Pipeline (perception, controllers, SignalProgram). 
 follows the wall clock: when a step runs late the next frames are dropped so perception
 catches up (on this laptop ~3 of the 6 observations a second survive); when it runs early
 the thread waits. Decisions stay on the clip-time cadence (every 30 s). At the end of the
-clip it rewinds and keeps going; the signal never stops.
+clip it rewinds and keeps going; the signal never stops on its own.
+
+pause() holds the thread between two steps: clip time, perception, decisions and the
+signal's timers all stop where they are (the signal keeps its current aspects). resume()
+carries on from the same frame; the paused wall time is not counted, so no frames drop.
 
 Everything the web side reads is snapshotted under one lock; pushes to WebSocket clients
 go through `subscribe()` queues, filled from this thread with call_soon_threadsafe.
@@ -93,6 +97,11 @@ class LiveEngine:
         self.switch_from: str | None = None
         self.switch_phase = None         # None | "requested" | "clearing"
         self.switch_done = threading.Event()
+        # Pause handshake: the web side sets `pause_requested`; the thread acknowledges.
+        self.pause_requested = False
+        self.paused = False
+        self._pause_ack = threading.Event()
+        self._resume = threading.Event()
 
     # ---- thread ------------------------------------------------------------------------------
     def start(self) -> None:
@@ -101,6 +110,7 @@ class LiveEngine:
 
     def stop(self, timeout: float = 10.0) -> None:
         self.stop_event.set()
+        self._resume.set()
         if self.thread:
             self.thread.join(timeout)
 
@@ -168,6 +178,10 @@ class LiveEngine:
             ahead = clock - (time.monotonic() - wall0) * self.speed
             if ahead > 0 and self.stop_event.wait(ahead / self.speed):
                 break
+            if self.pause_requested:
+                wall0 += self._hold()        # the paused time does not count as clip time
+                if self.stop_event.is_set():
+                    break
             self._apply_switch_request(pipe)
             try:
                 row = pipe.step(packets, t0)
@@ -189,6 +203,23 @@ class LiveEngine:
                     trace.flush()
             self._on_row(pipe, row, first)
             first = False
+
+    def _hold(self) -> float:
+        """Paused: wait here (before the next step) until resume() or stop(); returns the seconds held."""
+        held_from = time.monotonic()
+        with self.lock:
+            self.paused = True
+            clip_t = self.clip_t
+        self._emit({"type": "paused", "paused": True, "clipT": clip_t})
+        self._pause_ack.set()
+        while self.pause_requested and not self.stop_event.is_set():
+            self._resume.wait(0.5)
+        self._resume.clear()
+        with self.lock:
+            self.paused = False
+        self._emit({"type": "paused", "paused": False, "clipT": clip_t})
+        self._pause_ack.set()
+        return time.monotonic() - held_from
 
     def _restart(self, pipe) -> None:
         with self.lock:
@@ -306,13 +337,45 @@ class LiveEngine:
         with self.lock:
             if mode == self.mode and self.switch_to is None:
                 return mode
+            if self.pause_requested:
+                raise RuntimeError("the live loop is paused: resume it before switching mode")
             if self.switch_to is not None and self.switch_to != mode:
                 raise RuntimeError(f"a switch to {self.switch_to} is in progress")
             self.switch_to = mode
             self.switch_done.clear()
-        if not self.switch_done.wait(timeout):
-            raise TimeoutError(f"mode switch to {mode} did not finish within {timeout:.0f} s")
+        # A pause during the clearance freezes it too: only running time counts against the timeout.
+        left = timeout
+        while not self.switch_done.wait(0.25):
+            if not self.paused:
+                left -= 0.25
+            if left <= 0:
+                raise TimeoutError(f"mode switch to {mode} did not finish within {timeout:.0f} s")
         return mode
+
+    def pause(self, timeout: float = 15.0) -> dict:
+        """Blocking: hold the live loop; returns once it has stopped (clip time frozen)."""
+        with self.lock:
+            if self.state != "running":
+                raise RuntimeError(f"the live loop is {self.state}, not running")
+            if self.pause_requested:
+                return self._live_locked()
+            self.pause_requested = True
+            self._pause_ack.clear()
+        if not self._pause_ack.wait(timeout):
+            raise TimeoutError(f"the live loop did not pause within {timeout:.0f} s")
+        return self.live()
+
+    def resume(self, timeout: float = 5.0) -> dict:
+        """Release a pause; returns once the loop is running again."""
+        with self.lock:
+            if not self.pause_requested:
+                return self._live_locked()
+            self.pause_requested = False
+            self._pause_ack.clear()
+        self._resume.set()
+        if not self._pause_ack.wait(timeout):
+            raise TimeoutError(f"the live loop did not resume within {timeout:.0f} s")
+        return self.live()
 
     def _live_locked(self) -> dict:
         recent = [t for t in self.decision_wall if t >= time.time() - 120]
@@ -320,7 +383,7 @@ class LiveEngine:
                 "clipT": self.clip_t, "clipS": self.clip_s, "sessionS": round(self.session_s, 1),
                 "startedAt": self.started_at, "steps": self.steps, "decisions": self.decisions_total,
                 "decisionsLast2Min": len(recent), "droppedFrames": self.dropped_frames,
-                "switching": self.switch_to, "errors": len(self.errors),
+                "switching": self.switch_to, "paused": self.paused, "errors": len(self.errors),
                 "latencyMs": self._latency_locked(), "perceptionHz": self._hz_locked()}
 
     def _latency_locked(self) -> dict | None:

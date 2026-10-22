@@ -6,9 +6,10 @@
     GET  /api/status               DeviceStatus
     GET  /api/mode/history         ModeChange[] (newest first)
     GET  /api/metrics?range=clip|session   Metrics
-    GET  /api/live                 clip time, loop, rates, errors (the LIVE readout, run_live checks)
+    POST /api/pause, /api/resume   hold / release the live loop (clip, model, signal timers); live state
+    GET  /api/live                 clip time, loop, paused, rates, errors (the LIVE readout, run_live checks)
     GET  /api/live/evidence        { observed: ObservedMetrics, series } for this clip loop
-    WS   /ws/decisions             hello, then Decision objects; clock / mode / series / loop
+    WS   /ws/decisions             hello, then Decision objects; clock / mode / series / loop / paused
                                    messages carry a `type` field (a Decision never has one)
 
 When dist/ exists (npm run build) the UI is served at its base path with the clips from
@@ -96,6 +97,22 @@ def create_app(engine: LiveEngine, *, dist: Path | None = UI_ROOT / "dist", vide
     @app.get("/api/metrics")
     def get_metrics(range: str = Query("clip", pattern="^(clip|session)$")) -> dict:  # noqa: A002
         return engine.metrics(range)
+
+    @app.post("/api/pause")
+    async def pause() -> dict:
+        try:
+            return await run_in_threadpool(engine.pause)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except TimeoutError as exc:
+            raise HTTPException(504, str(exc)) from exc
+
+    @app.post("/api/resume")
+    async def resume() -> dict:
+        try:
+            return await run_in_threadpool(engine.resume)
+        except TimeoutError as exc:
+            raise HTTPException(504, str(exc)) from exc
 
     @app.get("/api/live")
     def get_live() -> dict:

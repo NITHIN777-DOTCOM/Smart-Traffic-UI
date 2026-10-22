@@ -119,7 +119,9 @@ interface DataSource {
 
 - **api**: the live backend (`bridge/server/`, see [Running live](#running-live)). The model runs
   on the clips in real time and each decision arrives over `/ws/decisions`; the clock follows the
-  server's clip time (pause, seek and scrub are disabled; the readout shows LIVE). The dashboard is
+  server's clip time (the readout shows LIVE, or PAUSED). The pause button pauses the backend's
+  model loop itself, so the feeds, decisions and signal countdowns freeze together; seek and scrub
+  are disabled. The dashboard is
   the same evidence dashboard, fed live: observed metrics and per-arm series for the current clip
   loop, each mode counting the time it was running. Model provenance, the SUMO results and the
   round-robin cycle still come from the static evidence JSON in `public/data/nodes/<id>/`
@@ -260,10 +262,14 @@ The backend serves the built UI, its data, the clips and the API from one origin
 - `GET /api/mode/history` → `ModeChange[]`
 - `GET /api/metrics?range=clip|session` → `Metrics` (convert.py's definitions; `avgWaitS` and
   `throughputPerH` are `null`: open-loop footage has no causal wait or throughput)
-- `GET /api/live` → clip time, loop, decisions in the last 2 min, dropped frames, latency, errors
+- `POST /api/pause`, `POST /api/resume` → hold / release the model loop (clip time, perception,
+  decisions and the signal's timers stop; the signal keeps its current aspects). They return the
+  `/api/live` state once the loop has stopped or restarted; a resume carries on from the same frame
+  (the paused time is not caught up). A mode switch is refused (409) while paused.
+- `GET /api/live` → clip time, loop, paused, decisions in the last 2 min, dropped frames, latency, errors
 - `GET /api/live/evidence` → live `ObservedMetrics` and series for the dashboard
 - WebSocket `/ws/decisions` → `hello`, then one `Decision` per message (a segment is sent again
-  when it is extended or closed); `clock`, `mode`, `series` and `loop` messages carry a `type`
+  when it is extended or closed); `clock`, `mode`, `series`, `loop` and `paused` messages carry a `type`
 
 During development run the backend with `-NoBuild` and `npm run dev` beside it (Vite proxies
 `/api` and `/ws` to port 8000). `VITE_DATA_SOURCE=static` replays the recorded runs without a

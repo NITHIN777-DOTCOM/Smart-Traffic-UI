@@ -22,7 +22,8 @@ import { isDecision, isMode, isSeriesPoint } from './guards'
  * three clips in real time and pushes every decision over /ws/decisions.
  *
  * Same origin by default (the backend serves the built UI); VITE_API_BASE_URL or a node's
- * apiBaseUrl can point elsewhere. The clock follows the server's clip time. When the
+ * apiBaseUrl can point elsewhere. The clock follows the server's clip time; its pause
+ * button pauses the backend's model loop (POST /api/pause, /api/resume). When the
  * backend is unreachable the state goes `offline` (the UI shows how to start it) and the
  * socket keeps retrying with backoff.
  *
@@ -60,6 +61,7 @@ interface Hello {
   clipT: number
   clipS: number
   state: string
+  paused: boolean
 }
 
 type Push =
@@ -69,6 +71,7 @@ type Push =
   | { type: 'loop'; loop: number; clipS: number }
   | { type: 'series'; mode: Mode; point: SeriesPoint }
   | { type: 'status'; state: string; error?: string }
+  | { type: 'paused'; paused: boolean; clipT: number }
 
 interface StaticEvidence {
   runInfo: RunInfo
@@ -111,7 +114,16 @@ export class ApiDataSource implements DataSource {
     this.clock = clock
     this.base = base.replace(/\/$/, '')
     this.staticBase = staticBase
+    clock.setRemote({ pause: () => this.hold(true), resume: () => this.hold(false) })
     this.connect()
+  }
+
+  /** Pause or resume the backend's loop; the clock follows the clip time it stopped (or restarted) at. */
+  private async hold(pause: boolean): Promise<void> {
+    const live = await getJson<{ clipT: number; paused: boolean }>(`${this.base}/api/${pause ? 'pause' : 'resume'}`, {
+      method: 'POST',
+    })
+    this.clock.follow(live.clipT, live.paused)
   }
 
   // ---- WebSocket ---------------------------------------------------------------------
@@ -163,7 +175,7 @@ export class ApiDataSource implements DataSource {
       case 'hello':
         this.clock.setDuration(m.clipS)
         if (m.loop !== this.loop) this.resetLoop(m.loop)
-        this.clock.follow(m.clipT)
+        this.clock.follow(m.clipT, m.paused)
         this.setModeFromServer(m.mode)
         break
       case 'clock':
@@ -172,6 +184,9 @@ export class ApiDataSource implements DataSource {
         break
       case 'mode':
         this.setModeFromServer(m.mode)
+        break
+      case 'paused':
+        this.clock.follow(m.clipT, m.paused)
         break
       case 'loop':
         this.resetLoop(m.loop)

@@ -1,11 +1,17 @@
 /**
  * Shared playback clock for the 10-minute demo clips. The three videos, the
  * decision timeline and the junction animation all read time from here.
- * With the live backend it follows the server's clip time (`follow`) and the
- * viewer cannot pause or seek it.
+ * With the live backend it follows the server's clip time (`follow`): pause and play
+ * go to the server (which holds the model loop itself), and seeking is disabled.
  */
 /** Following the server: a gap larger than this is a jump (hard-sync the videos), not drift. */
 const FOLLOW_JUMP_S = 2
+
+/** Live: asks the backend to hold or release its loop (the clock then follows its answer). */
+export interface RemoteControl {
+  pause(): Promise<void>
+  resume(): Promise<void>
+}
 
 export interface ClockSnapshot {
   t: number
@@ -23,6 +29,7 @@ export class ClipClock {
   private playing = true
   private seekId = 0
   private following = false
+  private remote: RemoteControl | null = null
   private snap: ClockSnapshot
   private listeners = new Set<() => void>()
 
@@ -63,19 +70,24 @@ export class ClipClock {
   }
 
   /**
-   * Live: the server says its clip is at `t` now. Small differences are absorbed silently;
-   * a jump (start, loop restart, reconnect) counts as a seek so the videos hard-sync.
+   * Live: the server says its clip is at `t` now, running or paused. Small differences are
+   * absorbed silently; a jump (start, loop restart, reconnect) counts as a seek so the
+   * videos hard-sync.
    */
-  follow(t: number): void {
+  follow(t: number, paused = false): void {
     const jump = !this.following || Math.abs(this.now() - t) > FOLLOW_JUMP_S
+    const changed = this.playing === paused
     this.following = true
-    this.playing = true
+    this.playing = !paused
     this.base = Math.min(Math.max(t, 0), this.duration - 0.01)
     this.startedAt = performance.now()
-    if (jump) {
-      this.seekId++
-      this.emit()
-    }
+    if (jump) this.seekId++
+    if (jump || changed) this.emit()
+  }
+
+  /** Live: where the pause button sends its requests. */
+  setRemote(remote: RemoteControl | null): void {
+    this.remote = remote
   }
 
   play(): void {
@@ -93,6 +105,11 @@ export class ClipClock {
   }
 
   toggle(): void {
+    if (this.following) {
+      // The backend holds or releases the model loop; its reply moves this clock.
+      void (this.playing ? this.remote?.pause() : this.remote?.resume())?.catch(() => {})
+      return
+    }
     if (this.playing) this.pause()
     else this.play()
   }
