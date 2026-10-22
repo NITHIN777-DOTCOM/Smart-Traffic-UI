@@ -1,14 +1,15 @@
 # Build the Raspberry Pi package: pendrive/SmartTraffic/ (copy that folder to the pendrive).
 #
-#   powershell -ExecutionPolicy Bypass -File bridge\scripts\make_pendrive.ps1 [-SkipBuild]
+#   powershell -ExecutionPolicy Bypass -File bridge\scripts\make_pendrive.ps1 [-SkipBuild] [-FullVideos]
 #
 # Contents: the production UI build (dist/, no dev-only stress option), engine/ (the model),
 # bridge/ code + configs, start/stop/setup scripts, requirements-pi.txt, README_PI.md,
-# videos/approach_{east,south,west}.mp4 (what the browser plays) and media/model/ (the
-# normalised clips the model reads, bridge/out/videos here). Never node_modules, .git,
+# videos/approach_{east,south,west}.mp4 (what the browser plays: lighter 480p copies unless
+# -FullVideos) and media/model/ (the normalised clips the model reads, bridge/out/videos here).
+# The model never reads videos/, so the lighter browser copies cannot change a decision. Never node_modules, .git,
 # bridge/.venv, bridge/out, caches or tests. The package's own bridge.yaml points at media/model
 # and has no path from this laptop; the build fails if any laptop path is left in a text file.
-param([switch]$SkipBuild)
+param([switch]$SkipBuild, [switch]$FullVideos)
 
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -66,7 +67,28 @@ foreach ($f in "start.sh", "stop.sh", "start.ps1", "stop.ps1", "setup.sh", "requ
     Copy-Item (Join-Path $root $f) (Join-Path $out $f)
 }
 New-Item -ItemType Directory -Force (Join-Path $out "videos"), (Join-Path $out "media\model") | Out-Null
-foreach ($c in $uiClips) { Copy-Item (Join-Path $root "videos\$c") (Join-Path $out "videos\$c") }
+# Browser copies: 480p H.264 at ~0.8 Mbit/s, same frames per second, timestamps and length (the
+# feeds follow the shared clock), no audio. Cached in bridge/out/videos_lite/ until the source changes.
+if ($FullVideos) {
+    foreach ($c in $uiClips) { Copy-Item (Join-Path $root "videos\$c") (Join-Path $out "videos\$c") }
+} else {
+    $ffmpeg = & (Join-Path $root "bridge\.venv\Scripts\python.exe") -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $ffmpeg)) { throw "ffmpeg not found (bridge venv, imageio-ffmpeg); use -FullVideos" }
+    $cache = Join-Path $root "bridge\out\videos_lite"
+    New-Item -ItemType Directory -Force $cache | Out-Null
+    foreach ($c in $uiClips) {
+        $src = Join-Path $root "videos\$c"
+        $lite = Join-Path $cache $c
+        if (-not (Test-Path $lite) -or (Get-Item $lite).LastWriteTime -lt (Get-Item $src).LastWriteTime) {
+            Write-Host "[pendrive] lighter browser copy of $c (480p)"
+            & $ffmpeg -hide_banner -loglevel error -y -i $src -map 0:v:0 -an -vf "scale=-2:480" -c:v libx264 -preset veryfast `
+                -profile:v main -crf 27 -maxrate 900k -bufsize 1800k -pix_fmt yuv420p -fps_mode passthrough -movflags +faststart "$lite.tmp.mp4"
+            if ($LASTEXITCODE -ne 0) { throw "ffmpeg failed on $c" }
+            Move-Item -Force "$lite.tmp.mp4" $lite
+        }
+        Copy-Item $lite (Join-Path $out "videos\$c")
+    }
+}
 foreach ($c in $modelClips) { Copy-Item (Join-Path $root "bridge\out\videos\$c") (Join-Path $out "media\model\$c") }
 
 # ---- package config: relative paths only --------------------------------------------------

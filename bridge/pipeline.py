@@ -121,6 +121,43 @@ def build_replay_config(cfg: dict, run_dir: Path) -> tuple[Path, dict, dict]:
     return path, replay, calib
 
 
+# Performance presets: overrides of bridge.yaml. "pi" is what start.sh uses on ARM boards; a
+# setting is in it only if the decisions on the same 2 minutes of footage match the default
+# (PHASE2_REPORT.md). Keys: perception_stride (frames per observation), detector_imgsz (YOLO
+# input size for the vehicle detector; unset = Ultralytics' 640).
+PRESETS = {
+    "default": {},
+    "pi": {},
+}
+
+
+def apply_preset(cfg: dict, preset: str | None, overrides: dict | None = None) -> dict:
+    """bridge.yaml with a preset's (and any explicit) overrides applied; returns what changed."""
+    changed = dict(PRESETS[preset or "default"])
+    changed.update({k: v for k, v in (overrides or {}).items() if v is not None})
+    cfg.update(changed)
+    return changed
+
+
+def vehicle_model_factory(imgsz: int | None):
+    """The adapter's YOLO, with a fixed input size for every predict/track call when `imgsz` is set."""
+    from ultralytics import YOLO
+
+    if not imgsz:
+        return YOLO
+
+    class SizedYOLO(YOLO):
+        def predict(self, source=None, stream=False, predictor=None, **kwargs):
+            kwargs.setdefault("imgsz", imgsz)
+            return super().predict(source, stream, predictor, **kwargs)
+
+        def track(self, source=None, stream=False, persist=False, **kwargs):
+            kwargs.setdefault("imgsz", imgsz)
+            return super().track(source, stream, persist, **kwargs)
+
+    return SizedYOLO
+
+
 def make_signal(replay: dict):
     """SignalProgram (engine/, unchanged) plus the one interlock the live server needs."""
     from src.deployment.signal_program import SignalProgram, SignalRequest
@@ -292,7 +329,18 @@ class Pipeline:
     def open(self):
         from src.deployment.video_replay import PerceptionObservationAdapter
 
-        self.adapter = PerceptionObservationAdapter(str(self.replay_path))
+        imgsz = self.cfg.get("detector_imgsz")
+        if imgsz:
+            # Smaller detector input for the vehicle model only; the lane model is loaded as usual.
+            import yaml
+            from ultralytics import YOLO
+
+            camera = yaml.safe_load((self.app / self.replay["camera_config"]).read_text(encoding="utf-8"))
+            lane_model = YOLO(str((self.app / camera["lane_weights_path"]).resolve()))
+            self.adapter = PerceptionObservationAdapter(
+                str(self.replay_path), vehicle_model_factory=vehicle_model_factory(int(imgsz)), lane_model=lane_model)
+        else:
+            self.adapter = PerceptionObservationAdapter(str(self.replay_path))
         return self.adapter
 
     def close(self) -> None:

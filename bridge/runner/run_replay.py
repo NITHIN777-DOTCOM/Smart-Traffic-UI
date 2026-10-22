@@ -54,13 +54,21 @@ def parse_args(argv=None):
     ap.add_argument("--max-seconds", type=float, default=None, help="stop after this much clip time")
     ap.add_argument("--out", default=None, help="run folder (default bridge/out/<mode>_<timestamp>)")
     ap.add_argument("--label", default="", help="free-text note stored in the manifest")
+    ap.add_argument("--preset", choices=("default", "pi"), default="default", help="performance preset (pipeline.PRESETS)")
+    ap.add_argument("--perception-stride", type=int, default=None, help="override: frames per observation")
+    ap.add_argument("--detector-imgsz", type=int, default=None, help="override: YOLO input size (default 640)")
     return ap.parse_args(argv)
 
 
 def main(argv=None) -> int:
     args = parse_args(argv)
     cfg = load_config()
-    app = ppo_env.prepare(cfg)          # may re-exec with PYTHONDONTWRITEBYTECODE=1
+    app = ppo_env.prepare(cfg)
+    from pipeline import apply_preset
+    preset_changes = apply_preset(cfg, args.preset, {"perception_stride": args.perception_stride,
+                                                     "detector_imgsz": args.detector_imgsz})
+    if preset_changes:
+        print(f"[replay] preset {args.preset}: {preset_changes}")          # may re-exec with PYTHONDONTWRITEBYTECODE=1
     engine = verify_engine(cfg)        # engine/ must match engine/ENGINE_SOURCE.md byte for byte
     head = engine["commit"]
     print(f"[replay] engine/ verified: {engine['files']} files from PPO commit {head[:12]}")

@@ -11,7 +11,7 @@ exist only on screen.
 |---|---|
 | `setup.sh` | Run once: installs everything (needs internet) |
 | `start.sh` / `stop.sh` | Start and stop the demo |
-| `videos/` | The three camera videos shown in the browser |
+| `videos/` | The three camera videos shown in the browser (lighter 480p copies) |
 | `media/model/` | The same videos as the model reads them |
 | `engine/` | The AI model |
 | `bridge/` | The program that runs the model and the website |

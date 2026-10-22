@@ -40,6 +40,9 @@ def main(argv=None) -> int:
     cfg = load_config()
     app_dir = ppo_env.prepare(cfg)      # may re-exec with PYTHONDONTWRITEBYTECODE=1
     engine_info = verify_engine(cfg)
+    from pipeline import apply_preset
+    preset_changes = apply_preset(cfg, args.preset)
+    print(f"[live] preset {args.preset}: {preset_changes or 'bridge.yaml as is'}")
     if args.clip_s:
         cfg["video"]["duration_s"] = float(args.clip_s)
         print(f"[live] TESTING: clips loop every {args.clip_s:g} s")
