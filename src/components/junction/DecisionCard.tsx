@@ -1,3 +1,4 @@
+import { clock } from '../../data'
 import { ARM_LABEL } from '../../data/labels'
 import { ARMS, type JunctionState } from '../../data/signals'
 import type { Decision, Mode, Signal } from '../../data/types'
@@ -19,7 +20,10 @@ export function DecisionCard({ decision, state, mode, note }: Props) {
   const sub =
     state.phase === 'green'
       ? runsToEnd
-        ? 'Green until the end of the clip'
+        ? // Live, the running green has no end yet: it lasts at least until the next decision.
+          clock.live
+          ? `Next decision in ${greenLeft} s`
+          : 'Green until the end of the clip'
         : `Yellow in ${greenLeft} s`
       : state.phase === 'yellow'
         ? `Yellow clearance · next green in ${next} s`
