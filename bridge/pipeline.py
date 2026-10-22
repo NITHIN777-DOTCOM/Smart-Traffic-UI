@@ -167,15 +167,19 @@ class Pipeline:
     def __init__(self, cfg: dict, app: Path, run_dir: Path, mode: str, *, scenario: str | None = None,
                  checkpoint: str | None = None, controllers: tuple[str, ...] | None = None,
                  rr_source: str = "csv", live: bool = False):
-        from src.state.phase_topology import legal_phase_mask, phase_component_mask, phase_movements
-
         self.cfg, self.app, self.run_dir = cfg, app, run_dir
         self.mode = mode
         self.controllers = tuple(controllers or (mode,))
         self.rr_source = rr_source
         self.live = live
         self.replay_path, self.replay, self.calib = build_replay_config(cfg, run_dir)
-        replay = self.replay
+        self._init(scenario, checkpoint)
+
+    def _init(self, scenario: str | None, checkpoint: str | None) -> None:
+        """Topology, controllers, signal and counters from self.replay (tests call this directly)."""
+        from src.state.phase_topology import legal_phase_mask, phase_component_mask, phase_movements
+
+        cfg, replay = self.cfg, self.replay
 
         self.adjacency = np.asarray(replay["adjacency"], dtype=np.float32)
         self.drive_side = replay["drive_side"]

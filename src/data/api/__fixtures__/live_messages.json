@@ -1,0 +1,969 @@
+{
+ "note": "written by bridge/tests/test_server.py; checked by src/data/api/contract.test.ts",
+ "hello": {
+  "type": "hello",
+  "state": "running",
+  "error": null,
+  "mode": "ppo",
+  "loop": 0,
+  "clipT": 0.0,
+  "clipS": 120.0,
+  "sessionS": 0.0,
+  "startedAt": "2026-10-22T12:00:00+05:30",
+  "steps": 1,
+  "decisions": 1,
+  "decisionsLast2Min": 1,
+  "droppedFrames": 0,
+  "switching": null,
+  "errors": 0,
+  "latencyMs": {
+   "mean": 0.2,
+   "p50": 0.2,
+   "p95": 0.2,
+   "max": 0.2
+  },
+  "perceptionHz": null
+ },
+ "decisions": [
+  {
+   "t": 0.0,
+   "arms": [
+    "west"
+   ],
+   "signal": "green",
+   "durationS": 0.0,
+   "yellowS": 3.0,
+   "allRedS": 2.0,
+   "queue": {
+    "west": 1.0,
+    "east": 2.0,
+    "south": 3.0
+   },
+   "vehicles": {
+    "west": 3,
+    "east": 1,
+    "south": 2
+   },
+   "decisionT": null,
+   "source": "assumed_initial_state",
+   "phase": "EW-protected"
+  },
+  {
+   "t": 5.0,
+   "arms": [
+    "south"
+   ],
+   "signal": "green",
+   "durationS": 25.0,
+   "yellowS": 0.0,
+   "allRedS": 0.0,
+   "queue": {
+    "west": 1.0,
+    "east": 2.0,
+    "south": 3.0
+   },
+   "vehicles": {
+    "west": 3,
+    "east": 1,
+    "south": 2
+   },
+   "decisionT": 0.0,
+   "source": "ppo_decision",
+   "phase": "NS-protected",
+   "proposedPhase": "NS-protected",
+   "override": false,
+   "overrideRule": null,
+   "requestedDurationS": 30.0
+  },
+  {
+   "t": 5.0,
+   "arms": [
+    "south"
+   ],
+   "signal": "green",
+   "durationS": 25.133,
+   "yellowS": 3.0,
+   "allRedS": 2.0,
+   "queue": {
+    "west": 1.0,
+    "east": 2.0,
+    "south": 3.0
+   },
+   "vehicles": {
+    "west": 3,
+    "east": 1,
+    "south": 2
+   },
+   "decisionT": 0.0,
+   "source": "ppo_decision",
+   "phase": "NS-protected",
+   "proposedPhase": "NS-protected",
+   "override": false,
+   "overrideRule": null,
+   "requestedDurationS": 30.0
+  },
+  {
+   "t": 35.133,
+   "arms": [
+    "west"
+   ],
+   "signal": "green",
+   "durationS": 24.867,
+   "yellowS": 0.0,
+   "allRedS": 0.0,
+   "queue": {
+    "west": 6.0,
+    "east": 0.0,
+    "south": 1.0
+   },
+   "vehicles": {
+    "west": 3,
+    "east": 1,
+    "south": 2
+   },
+   "decisionT": 30.1333,
+   "source": "ppo_decision",
+   "phase": "EW-protected",
+   "proposedPhase": "EW-protected",
+   "override": false,
+   "overrideRule": null,
+   "requestedDurationS": 30.0
+  },
+  {
+   "t": 35.133,
+   "arms": [
+    "west"
+   ],
+   "signal": "green",
+   "durationS": 25.0,
+   "yellowS": 3.0,
+   "allRedS": 2.0,
+   "queue": {
+    "west": 6.0,
+    "east": 0.0,
+    "south": 1.0
+   },
+   "vehicles": {
+    "west": 3,
+    "east": 1,
+    "south": 2
+   },
+   "decisionT": 30.1333,
+   "source": "ppo_decision",
+   "phase": "EW-protected",
+   "proposedPhase": "EW-protected",
+   "override": false,
+   "overrideRule": null,
+   "requestedDurationS": 30.0
+  },
+  {
+   "t": 65.133,
+   "arms": [
+    "west",
+    "east"
+   ],
+   "signal": "green",
+   "durationS": 24.867,
+   "yellowS": 0.0,
+   "allRedS": 0.0,
+   "queue": {
+    "west": 4.0,
+    "east": 5.0,
+    "south": 6.0
+   },
+   "vehicles": {
+    "west": 3,
+    "east": 1,
+    "south": 2
+   },
+   "decisionT": 60.1333,
+   "source": "ppo_decision",
+   "phase": "EW-through",
+   "proposedPhase": "EW-through",
+   "override": false,
+   "overrideRule": null,
+   "requestedDurationS": 30.0
+  }
+ ],
+ "others": [
+  {
+   "type": "clock",
+   "clipT": 0.1667,
+   "loop": 0,
+   "mode": "ppo",
+   "signal": "yellow"
+  },
+  {
+   "type": "clock",
+   "clipT": 0.9,
+   "loop": 0,
+   "mode": "ppo",
+   "signal": "yellow"
+  },
+  {
+   "type": "clock",
+   "clipT": 1.0667,
+   "loop": 0,
+   "mode": "ppo",
+   "signal": "yellow"
+  },
+  {
+   "type": "clock",
+   "clipT": 1.8333,
+   "loop": 0,
+   "mode": "ppo",
+   "signal": "yellow"
+  },
+  {
+   "type": "clock",
+   "clipT": 2.0,
+   "loop": 0,
+   "mode": "ppo",
+   "signal": "yellow"
+  },
+  {
+   "type": "clock",
+   "clipT": 2.8,
+   "loop": 0,
+   "mode": "ppo",
+   "signal": "yellow"
+  }
+ ],
+ "status": {
+  "piOnline": true,
+  "ip": "this laptop (live replay, no Pi)",
+  "esp32": false,
+  "cameras": 3,
+  "camerasLabel": "3 cameras + 1 empty input (T-junction)",
+  "placeholder": false,
+  "failsafe": {
+   "active": false,
+   "applicable": false,
+   "reason": "no signal hardware is connected: the signals exist only in the UI"
+  }
+ },
+ "metrics": {
+  "range": "clip",
+  "horizonS": 61.8,
+  "ppo": {
+   "avgWaitS": null,
+   "avgQueue": 8.88,
+   "throughputPerH": null,
+   "switchesPerH": 174.2,
+   "vehiclesDetected": 41,
+   "perArm": {
+    "west": {
+     "throughputPerH": null,
+     "avgWaitS": null,
+     "share": {
+      "green": 0.3962,
+      "yellow": 0.0898,
+      "red": 0.514
+     }
+    },
+    "east": {
+     "throughputPerH": null,
+     "avgWaitS": null,
+     "share": {
+      "green": 0.0,
+      "yellow": 0.0,
+      "red": 1.0
+     }
+    },
+    "south": {
+     "throughputPerH": null,
+     "avgWaitS": null,
+     "share": {
+      "green": 0.4054,
+      "yellow": 0.0575,
+      "red": 0.5371
+     }
+    }
+   }
+  },
+  "roundRobin": {
+   "avgWaitS": null,
+   "avgQueue": 0.0,
+   "throughputPerH": null,
+   "switchesPerH": 0.0,
+   "vehiclesDetected": 0,
+   "perArm": {
+    "west": {
+     "throughputPerH": null,
+     "avgWaitS": null,
+     "share": {
+      "green": 0.0,
+      "yellow": 0.0,
+      "red": 0.0
+     }
+    },
+    "east": {
+     "throughputPerH": null,
+     "avgWaitS": null,
+     "share": {
+      "green": 0.0,
+      "yellow": 0.0,
+      "red": 0.0
+     }
+    },
+    "south": {
+     "throughputPerH": null,
+     "avgWaitS": null,
+     "share": {
+      "green": 0.0,
+      "yellow": 0.0,
+      "red": 0.0
+     }
+    }
+   }
+  },
+  "queueSeries": [
+   {
+    "t": 0.0,
+    "ppo": 8.83,
+    "roundRobin": null
+   },
+   {
+    "t": 5.0,
+    "ppo": 8.55,
+    "roundRobin": null
+   },
+   {
+    "t": 10.0,
+    "ppo": 8.58,
+    "roundRobin": null
+   },
+   {
+    "t": 15.0,
+    "ppo": 8.17,
+    "roundRobin": null
+   },
+   {
+    "t": 20.0,
+    "ppo": 8.9,
+    "roundRobin": null
+   },
+   {
+    "t": 25.0,
+    "ppo": 9.64,
+    "roundRobin": null
+   },
+   {
+    "t": 30.0,
+    "ppo": 8.55,
+    "roundRobin": null
+   },
+   {
+    "t": 35.0,
+    "ppo": 8.7,
+    "roundRobin": null
+   },
+   {
+    "t": 40.0,
+    "ppo": 9.82,
+    "roundRobin": null
+   },
+   {
+    "t": 45.0,
+    "ppo": 8.73,
+    "roundRobin": null
+   },
+   {
+    "t": 50.0,
+    "ppo": 8.5,
+    "roundRobin": null
+   },
+   {
+    "t": 55.0,
+    "ppo": 9.36,
+    "roundRobin": null
+   },
+   {
+    "t": 60.0,
+    "ppo": 10.5,
+    "roundRobin": null
+   }
+  ],
+  "decisions": {
+   "ppo": [
+    {
+     "t": 5.0,
+     "arms": [
+      "south"
+     ],
+     "signal": "green",
+     "durationS": 25.133,
+     "yellowS": 3.0,
+     "allRedS": 2.0,
+     "queue": {
+      "west": 1.0,
+      "east": 2.0,
+      "south": 3.0
+     },
+     "vehicles": {
+      "west": 3,
+      "east": 1,
+      "south": 2
+     },
+     "decisionT": 0.0,
+     "source": "ppo_decision",
+     "phase": "NS-protected",
+     "proposedPhase": "NS-protected",
+     "override": false,
+     "overrideRule": null,
+     "requestedDurationS": 30.0
+    },
+    {
+     "t": 35.133,
+     "arms": [
+      "west"
+     ],
+     "signal": "green",
+     "durationS": 25.0,
+     "yellowS": 3.0,
+     "allRedS": 2.0,
+     "queue": {
+      "west": 6.0,
+      "east": 0.0,
+      "south": 1.0
+     },
+     "vehicles": {
+      "west": 3,
+      "east": 1,
+      "south": 2
+     },
+     "decisionT": 30.1333,
+     "source": "ppo_decision",
+     "phase": "EW-protected",
+     "proposedPhase": "EW-protected",
+     "override": false,
+     "overrideRule": null,
+     "requestedDurationS": 30.0
+    },
+    {
+     "t": 65.133,
+     "arms": [
+      "west",
+      "east"
+     ],
+     "signal": "green",
+     "durationS": 24.867,
+     "yellowS": 0.0,
+     "allRedS": 0.0,
+     "queue": {
+      "west": 4.0,
+      "east": 5.0,
+      "south": 6.0
+     },
+     "vehicles": {
+      "west": 3,
+      "east": 1,
+      "south": 2
+     },
+     "decisionT": 60.1333,
+     "source": "ppo_decision",
+     "phase": "EW-through",
+     "proposedPhase": "EW-through",
+     "override": false,
+     "overrideRule": null,
+     "requestedDurationS": 30.0
+    }
+   ],
+   "roundRobin": []
+  }
+ },
+ "modes": {
+  "ppo": true,
+  "lqf": true,
+  "round_robin": true
+ },
+ "history": [
+  {
+   "at": "2026-10-22T12:00:00+05:30",
+   "to": "ppo",
+   "source": "live server started"
+  }
+ ],
+ "evidence": {
+  "observed": {
+   "label": "Live on Chennai footage",
+   "note": "Live replay of the recorded footage through the model, running now: the signal decisions do not change the video, so these numbers describe what each controller decided on the same traffic, not which one moves traffic better. This clip loop only; each mode counts the time it was running. Perception is uncalibrated (pixel-based speeds; rough queue counts).",
+   "generatedAt": null,
+   "clipS": 120.0,
+   "calibration": "uncalibrated",
+   "openLoop": true,
+   "perception": {
+    "west": {
+     "meanInView": 2.06,
+     "maxInView": 4,
+     "uniqueTracks": 14,
+     "meanQueueApprox": 2.99
+    },
+    "east": {
+     "meanInView": 1.9,
+     "maxInView": 4,
+     "uniqueTracks": 14,
+     "meanQueueApprox": 2.9
+    },
+    "south": {
+     "meanInView": 1.98,
+     "maxInView": 4,
+     "uniqueTracks": 14,
+     "meanQueueApprox": 2.98
+    }
+   },
+   "ppo": {
+    "run": "live",
+    "durationS": 63.0,
+    "decisions": 3,
+    "switches": 3,
+    "switchesPerH": 171.4,
+    "share": {
+     "west": {
+      "green": 0.3902,
+      "yellow": 0.1038,
+      "red": 0.5061
+     },
+     "east": {
+      "green": 0.0,
+      "yellow": 0.0,
+      "red": 1.0
+     },
+     "south": {
+      "green": 0.3992,
+      "yellow": 0.0566,
+      "red": 0.5442
+     }
+    },
+    "longestRed": {
+     "west": {
+      "s": 31.9,
+      "from": 3.7,
+      "to": 35.6,
+      "censored": false
+     },
+     "east": {
+      "s": 63.0,
+      "from": 0.0,
+      "to": 63.0,
+      "censored": true
+     },
+     "south": {
+      "s": 29.3,
+      "from": 33.7,
+      "to": 63.0,
+      "censored": true
+     }
+    },
+    "latencyMs": {
+     "mean": 7.3,
+     "p50": 3.6,
+     "p95": 15.6,
+     "max": 17.1
+    },
+    "extensions": 0,
+    "decisionLog": [
+     {
+      "t": 0.0,
+      "proposed": "NS-protected",
+      "governed": "NS-protected",
+      "greenArms": [
+       "south"
+      ],
+      "switch": true,
+      "override": false,
+      "rule": null,
+      "requestedDurationS": 30.0
+     },
+     {
+      "t": 30.1333,
+      "proposed": "EW-protected",
+      "governed": "EW-protected",
+      "greenArms": [
+       "west"
+      ],
+      "switch": true,
+      "override": false,
+      "rule": null,
+      "requestedDurationS": 30.0
+     },
+     {
+      "t": 60.1333,
+      "proposed": "EW-through",
+      "governed": "EW-through",
+      "greenArms": [
+       "west",
+       "east"
+      ],
+      "switch": true,
+      "override": false,
+      "rule": null,
+      "requestedDurationS": 30.0
+     }
+    ],
+    "governorOverrides": 0,
+    "governorActionChanged": 0,
+    "governorRules": {},
+    "durationRequestsS": {
+     "30": 3
+    },
+    "proposedPhases": {
+     "NS-protected": 1,
+     "EW-protected": 1,
+     "EW-through": 1
+    },
+    "governedPhases": {
+     "NS-protected": 1,
+     "EW-protected": 1,
+     "EW-through": 1
+    },
+    "provisional": false,
+    "rewardLabel": "ALIGNED"
+   },
+   "roundRobin": {
+    "run": "live",
+    "durationS": 0,
+    "decisions": 0,
+    "switches": 0,
+    "switchesPerH": 0.0,
+    "share": {
+     "west": {
+      "green": 0.0,
+      "yellow": 0.0,
+      "red": 0.0
+     },
+     "east": {
+      "green": 0.0,
+      "yellow": 0.0,
+      "red": 0.0
+     },
+     "south": {
+      "green": 0.0,
+      "yellow": 0.0,
+      "red": 0.0
+     }
+    },
+    "longestRed": {
+     "west": {
+      "s": 0.0,
+      "from": null,
+      "to": null,
+      "censored": false
+     },
+     "east": {
+      "s": 0.0,
+      "from": null,
+      "to": null,
+      "censored": false
+     },
+     "south": {
+      "s": 0.0,
+      "from": null,
+      "to": null,
+      "censored": false
+     }
+    },
+    "latencyMs": {
+     "mean": 7.3,
+     "p50": 3.6,
+     "p95": 15.6,
+     "max": 17.1
+    },
+    "signalTiming": "Assumed signal timing (no signal visible in footage)",
+    "cycle": {
+     "order": [
+      "west",
+      "east",
+      "south"
+     ],
+     "greenS": 25.0,
+     "yellowS": 3.0,
+     "allRedS": 2.0,
+     "cycleS": 90.0,
+     "label": "Assumed signal timing (no signal visible in footage)",
+     "source": "bridge/data/assumed_signals.csv"
+    }
+   },
+   "lqf": {
+    "run": "live",
+    "durationS": 0,
+    "decisions": 0,
+    "switches": 0,
+    "switchesPerH": 0.0,
+    "share": {
+     "west": {
+      "green": 0.0,
+      "yellow": 0.0,
+      "red": 0.0
+     },
+     "east": {
+      "green": 0.0,
+      "yellow": 0.0,
+      "red": 0.0
+     },
+     "south": {
+      "green": 0.0,
+      "yellow": 0.0,
+      "red": 0.0
+     }
+    },
+    "longestRed": {
+     "west": {
+      "s": 0.0,
+      "from": null,
+      "to": null,
+      "censored": false
+     },
+     "east": {
+      "s": 0.0,
+      "from": null,
+      "to": null,
+      "censored": false
+     },
+     "south": {
+      "s": 0.0,
+      "from": null,
+      "to": null,
+      "censored": false
+     }
+    },
+    "latencyMs": {
+     "mean": 7.3,
+     "p50": 3.6,
+     "p95": 15.6,
+     "max": 17.1
+    },
+    "extensions": 0,
+    "decisionLog": [],
+    "phases": {},
+    "winnerArms": {},
+    "ties": 0,
+    "repoLqfAgrees": 0,
+    "intervalS": 30.0,
+    "caveat": "LQF can starve quieter arms (paper \u00a75.3)"
+   }
+  },
+  "series": {
+   "ppo": [
+    {
+     "t": 0.0,
+     "queue": {
+      "west": 2.92,
+      "east": 2.75,
+      "south": 3.17
+     },
+     "queueNormalised": {
+      "west": 0.1458,
+      "east": 0.1375,
+      "south": 0.1583
+     },
+     "vehicles": {
+      "west": 2.17,
+      "east": 2.25,
+      "south": 2.42
+     }
+    },
+    {
+     "t": 5.0,
+     "queue": {
+      "west": 2.91,
+      "east": 2.64,
+      "south": 3.0
+     },
+     "queueNormalised": {
+      "west": 0.1455,
+      "east": 0.1318,
+      "south": 0.15
+     },
+     "vehicles": {
+      "west": 2.45,
+      "east": 1.36,
+      "south": 1.91
+     }
+    },
+    {
+     "t": 10.0,
+     "queue": {
+      "west": 3.42,
+      "east": 2.67,
+      "south": 2.5
+     },
+     "queueNormalised": {
+      "west": 0.1708,
+      "east": 0.1333,
+      "south": 0.125
+     },
+     "vehicles": {
+      "west": 1.67,
+      "east": 2.17,
+      "south": 1.5
+     }
+    },
+    {
+     "t": 15.0,
+     "queue": {
+      "west": 2.5,
+      "east": 2.92,
+      "south": 2.75
+     },
+     "queueNormalised": {
+      "west": 0.125,
+      "east": 0.1458,
+      "south": 0.1375
+     },
+     "vehicles": {
+      "west": 2.17,
+      "east": 2.25,
+      "south": 2.42
+     }
+    },
+    {
+     "t": 20.0,
+     "queue": {
+      "west": 2.9,
+      "east": 3.2,
+      "south": 2.8
+     },
+     "queueNormalised": {
+      "west": 0.145,
+      "east": 0.16,
+      "south": 0.14
+     },
+     "vehicles": {
+      "west": 2.4,
+      "east": 1.4,
+      "south": 1.9
+     }
+    },
+    {
+     "t": 25.0,
+     "queue": {
+      "west": 3.27,
+      "east": 3.64,
+      "south": 2.73
+     },
+     "queueNormalised": {
+      "west": 0.1636,
+      "east": 0.1818,
+      "south": 0.1364
+     },
+     "vehicles": {
+      "west": 1.64,
+      "east": 1.91,
+      "south": 1.55
+     }
+    },
+    {
+     "t": 30.0,
+     "queue": {
+      "west": 2.91,
+      "east": 2.64,
+      "south": 3.0
+     },
+     "queueNormalised": {
+      "west": 0.1455,
+      "east": 0.1318,
+      "south": 0.15
+     },
+     "vehicles": {
+      "west": 2.0,
+      "east": 2.27,
+      "south": 2.36
+     }
+    },
+    {
+     "t": 35.0,
+     "queue": {
+      "west": 2.6,
+      "east": 2.9,
+      "south": 3.2
+     },
+     "queueNormalised": {
+      "west": 0.13,
+      "east": 0.145,
+      "south": 0.16
+     },
+     "vehicles": {
+      "west": 2.4,
+      "east": 1.4,
+      "south": 1.9
+     }
+    },
+    {
+     "t": 40.0,
+     "queue": {
+      "west": 2.91,
+      "east": 3.27,
+      "south": 3.64
+     },
+     "queueNormalised": {
+      "west": 0.1455,
+      "east": 0.1636,
+      "south": 0.1818
+     },
+     "vehicles": {
+      "west": 1.64,
+      "east": 1.91,
+      "south": 1.55
+     }
+    },
+    {
+     "t": 45.0,
+     "queue": {
+      "west": 3.18,
+      "east": 2.91,
+      "south": 2.64
+     },
+     "queueNormalised": {
+      "west": 0.1591,
+      "east": 0.1455,
+      "south": 0.1318
+     },
+     "vehicles": {
+      "west": 2.0,
+      "east": 2.27,
+      "south": 2.36
+     }
+    },
+    {
+     "t": 50.0,
+     "queue": {
+      "west": 3.0,
+      "east": 2.6,
+      "south": 2.9
+     },
+     "queueNormalised": {
+      "west": 0.15,
+      "east": 0.13,
+      "south": 0.145
+     },
+     "vehicles": {
+      "west": 2.4,
+      "east": 1.4,
+      "south": 1.9
+     }
+    },
+    {
+     "t": 55.0,
+     "queue": {
+      "west": 3.18,
+      "east": 2.91,
+      "south": 3.27
+     },
+     "queueNormalised": {
+      "west": 0.1591,
+      "east": 0.1455,
+      "south": 0.1636
+     },
+     "vehicles": {
+      "west": 1.64,
+      "east": 1.91,
+      "south": 1.55
+     }
+    }
+   ],
+   "lqf": [],
+   "round_robin": []
+  }
+ }
+}
