@@ -31,7 +31,8 @@ if "$PY" -c "import socket,sys; s=socket.socket(); s.settimeout(1); sys.exit(0 i
   exit 1
 fi
 
-# The lighter "pi" settings on ARM boards (see README_PI.md); the full settings elsewhere.
+# ARM boards get the "pi" preset, which is the same as the default: lighter settings changed the
+# model's decisions, so the Pi runs the laptop's settings (see README_PI.md, PHASE2_REPORT.md).
 PRESET_ARGS=()
 case "$(uname -m)" in aarch64|arm64) PRESET_ARGS=(--preset pi) ;; esac
 

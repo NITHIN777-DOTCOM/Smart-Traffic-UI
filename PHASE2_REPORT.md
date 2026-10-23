@@ -9,7 +9,7 @@ steps are done and committed; the package is `pendrive/SmartTraffic/` (in `.giti
 |---|---|
 | `start.sh` / `stop.sh` | Start the backend in the background (model live + UI on port 8000, all interfaces), wait until `/api/live` says running, print `http://localhost:8000` and the Pi's address for other devices; stop it. Everything relative to the script's folder; refuses if the port is taken; passes `--preset pi` on ARM. |
 | `start.ps1` / `stop.ps1` | The same on Windows, to test the same package on the laptop. |
-| `requirements-pi.txt` | 54 pinned libraries: exactly what the live server imports (traced from a real run) plus their dependencies. |
+| `requirements-pi.txt` | 59 pinned libraries: exactly what the live server imports (traced from a real run) plus their dependencies, and scikit-learn (see Follow-up). |
 | `setup.sh` | Run once on the Pi: checks 64-bit OS, Python 3.11, venv and 4 GB free; copies the package to `~/SmartTraffic`; creates `.venv`; installs the libraries; checks they load. |
 | `bridge/scripts/make_pendrive.ps1` | Builds the package (production UI build included), prints its size. |
 | `README_PI.md` | Plain steps and troubleshooting. |
@@ -26,6 +26,10 @@ steps are done and committed; the package is `pendrive/SmartTraffic/` (in `.giti
 | `dist/` | 1.7 MB | Production UI build (the dev-only stress option is unreachable) |
 | `bridge/` | 0.2 MB | Code + configs only (no `.venv`, `out`, tests, caches, dev docs) |
 | root | | `setup.sh`, `start/stop` `.sh` + `.ps1`, `requirements-pi.txt`, `README_PI.md` |
+
+Two video folders, on purpose: `media/model/` holds the clips the model reads (full quality;
+its decisions depend on them), `videos/` holds lighter copies of the same scenes only for the
+browser to play. The browser copies never reach the model.
 
 No laptop path is left in any text file (the build checks and fails otherwise); every `.sh`
 has LF endings (checked by the build, `bash -n` passes; `.gitattributes`: `*.sh text eol=lf`).
@@ -76,7 +80,7 @@ reads only `media/model/`, so the browser copies cannot change a decision.
 
 ## Choices made without asking
 
-- **The model's clips are shipped too** (`media/model/`, 483 MB). The model reads the
+- **The model's clips are shipped too** (`media/model/`, 483 MB; approved after review). The model reads the
   normalised clips (`bridge/out/videos` on the laptop), not `videos/approach_*.mp4`; feeding it
   the browser clips would change its input and decisions. The package's `bridge.yaml` sets
   `normalised_videos_dir: media/model`; the repo's config is unchanged.
@@ -106,13 +110,29 @@ reads only `media/model/`, so the browser copies cannot change a decision.
 
 - `setup.sh` end to end. Checked instead: every pin has a cp311 manylinux aarch64 or pure-Python
   wheel on PyPI, and a pip dry run for `manylinux_2_28_aarch64` / Python 3.11 resolves exactly
-  the 54 pins (Bookworm's glibc 2.36 meets manylinux_2_28). Download is about 1 GB.
+  the pins (59 since the follow-up; Bookworm's glibc 2.36 meets manylinux_2_28). Download is about 1 GB.
 - Model load time, perception rate and decision timing on the Pi CPU (the laptop managed
   1.3-1.4 observations per second with the UI open; the Pi will manage fewer, so expect later
   decisions when a step runs long, like the 2.9 s late one seen on the laptop in Phase 1).
 - Browser smoothness when the Pi itself also decodes the three videos (the README recommends
   opening the UI from another device on the Wi-Fi).
 - `hostname -I` output, the pendrive's mount path, and libGL on Raspberry Pi OS Lite.
+
+## Follow-up after review (2026-10-23)
+
+- **`media/model/` approved**: the package keeps both video folders (see Package above).
+- **scikit-learn pinned** (`scikit-learn==1.9.1`, the laptop venv's version, plus joblib,
+  threadpoolctl, narwhals, cloudpickle; 59 pins). The engine's lane fit tries it first and
+  falls back to scipy without it; it did not load in the traced run, so it is pinned to keep
+  the Pi on the laptop's code path whenever that fit runs. A pip dry run for Python 3.11 /
+  aarch64 (manylinux up to glibc 2.36) resolves exactly the 59 pins; scikit-learn comes from
+  its `cp311 manylinux_2_28_aarch64` wheel.
+- **README_PI.md and start.sh** no longer claim lighter settings on the Pi: the `pi` preset is
+  the default, so the Pi may be slower; opening the UI from another device helps.
+- **Re-test** (rebuilt package, `start.ps1` from inside it, port 8000 free before): healthy in
+  11 s; decisions at 0, 30.2, 60.5, 91.0, 121.1 s; `errors: 0`, empty error log; the UI page,
+  its assets and the three clips load; `stop.ps1` freed the port. A second start ran 10 min
+  (past the clip's loop point): 21 decisions, `errors: 0`.
 
 ## PPO repo
 

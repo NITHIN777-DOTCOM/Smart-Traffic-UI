@@ -11,8 +11,8 @@ exist only on screen.
 |---|---|
 | `setup.sh` | Run once: installs everything (needs internet) |
 | `start.sh` / `stop.sh` | Start and stop the demo |
-| `videos/` | The three camera videos shown in the browser (lighter 480p copies) |
-| `media/model/` | The same videos as the model reads them |
+| `media/model/` | The videos the AI model reads to make its decisions (full quality) |
+| `videos/` | Lighter 480p copies of the same videos, only for showing in the browser |
 | `engine/` | The AI model |
 | `bridge/` | The program that runs the model and the website |
 | `dist/` | The website |
@@ -50,8 +50,9 @@ other device then plays the three videos, so the Pi only runs the model.
   `PORT=8080 bash start.sh`.
 - **"Backend offline" in the browser**: the program is not running. Run `bash start.sh` again;
   if it stops, the last lines of `run/server.log` say why.
-- **Slow or jerky**: the Pi is doing a lot (the model plus three videos). Open the demo from
-  another device on the same Wi-Fi instead (see the tip above), and close other programs on
-  the Pi. On the Pi, `start.sh` already uses lighter settings for the model.
+- **Slow or jerky**: the Pi runs the model with the same settings as the laptop (lighter
+  settings changed its decisions, so none are used), so it may be slower. Open the demo from
+  another device on the same Wi-Fi instead (see the tip above): the Pi then only runs the
+  model. Closing other programs on the Pi also helps.
 - **"a system library is missing"** during setup (Raspberry Pi OS *Lite*): run
   `sudo apt install libgl1 libglib2.0-0`, then `bash setup.sh` again.
