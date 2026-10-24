@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Troubleshooting only: prints what is needed to diagnose a problem from one photo of the screen.
 #   bash doctor.sh
+[ -n "${BASH_VERSION:-}" ] || { echo "Please run this with bash:  bash $0"; exit 1; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$ROOT" || exit 1
 # shellcheck source=tools/common.sh

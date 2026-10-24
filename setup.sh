@@ -9,6 +9,7 @@
 #   3. fallback   the system Python (3.10-3.13) with version ranges; decisions may differ slightly
 # Safe to run again: a working environment is kept, a new one is built next to it and swapped in
 # only when it works. Everything is logged to ~/SmartTraffic/setup.log.
+[ -n "${BASH_VERSION:-}" ] || { echo "Please run this with bash:  bash $0"; exit 1; }
 set -u -o pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
