@@ -76,7 +76,9 @@ def main(argv=None) -> int:
 
     engine = LiveEngine(make_pipeline, cfg, out_dir=run_dir, start_mode=args.mode)
     print(f"[live] trace -> {run_dir}; UI at http://{args.host}:{args.port}/", flush=True)
-    uvicorn.run(create_app(engine), host=args.host, port=args.port, log_level="warning")
+    browser_videos = os.environ.get("SMART_TRAFFIC_BROWSER_VIDEO_DIR")
+    app = create_app(engine, videos=Path(browser_videos)) if browser_videos else create_app(engine)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 
 

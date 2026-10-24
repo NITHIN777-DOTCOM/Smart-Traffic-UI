@@ -15,6 +15,7 @@ Import only after ppo_env.prepare() (PPO code on sys.path, outputs redirected).
 """
 from __future__ import annotations
 
+import os
 import random
 import time
 from pathlib import Path
@@ -55,6 +56,8 @@ def seed_everything(cfg: dict) -> dict:
 
     seed = int(cfg.get("seed", 0))
     threads = int(cfg.get("torch_threads", 4))
+    if os.environ.get("SMART_TRAFFIC_TORCH_THREADS"):   # start.sh: fewer than 4 CPU cores
+        threads = int(os.environ["SMART_TRAFFIC_TORCH_THREADS"])
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)

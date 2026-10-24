@@ -1,58 +1,85 @@
 # Smart Traffic on a Raspberry Pi
 
-This folder runs the Smart Traffic demo on a Raspberry Pi 4 or 5: an AI model watches three
-recorded traffic videos of a Chennai T-junction and decides, every 30 seconds, which road gets
-the green light. You watch it in a web browser. There is no real traffic light: the signals
-exist only on screen.
+An AI model watches three recorded traffic videos of a Chennai T-junction and decides, every
+30 seconds, which road gets the green light. You watch it in a web browser. There is no real
+traffic light: the signals exist only on screen.
 
-## What is in this folder
+## You need
 
-| Item | What it is |
-|---|---|
-| `setup.sh` | Run once: installs everything (needs internet) |
-| `start.sh` / `stop.sh` | Start and stop the demo |
-| `media/model/` | The videos the AI model reads to make its decisions (full quality) |
-| `videos/` | Lighter 480p copies of the same videos, only for showing in the browser |
-| `engine/` | The AI model |
-| `bridge/` | The program that runs the model and the website |
-| `dist/` | The website |
-| `requirements-pi.txt` | The list of libraries `setup.sh` installs |
-| `start.ps1` / `stop.ps1` | The same, for testing on a Windows laptop |
-
-You need a Raspberry Pi 4 or 5 with **64-bit Raspberry Pi OS** and about 4 GB of free space.
+- A Raspberry Pi 4 or 5 (a Pi 3 works but is slow) with **64-bit Raspberry Pi OS**: Bullseye,
+  Bookworm or Trixie, Desktop or Lite. Any 64-bit Linux PC works too.
+- About **3 GB free** on the SD card.
+- **No internet** if the `offline` folder is on the pendrive (it normally is). Without it the Pi
+  needs internet for the first setup only.
 
 ## How to run it
 
-1. **Plug in the pendrive** and open a Terminal on the Pi. Go to the pendrive's
-   `SmartTraffic` folder, for example: `cd /media/$USER/<pendrive name>/SmartTraffic`
-2. **Run `bash setup.sh`** (only the first time; needs internet, takes 10 to 20 minutes).
-   It copies everything to the `SmartTraffic` folder in your home folder and installs the
-   libraries. You can unplug the pendrive afterwards.
-3. **Run `cd ~/SmartTraffic && bash start.sh`.** Wait until it says "Smart Traffic is running"
-   (loading the model takes a minute or two).
-4. **Open the address it prints** in a web browser: `http://localhost:8000` on the Pi itself.
+1. Plug in the pendrive, open a Terminal, go to its `SmartTraffic` folder, e.g.
+   `cd /media/$USER/<pendrive name>/SmartTraffic`
+2. **`bash setup.sh`**: once, 10 to 20 minutes. It copies everything to `~/SmartTraffic` and
+   ends with `Setup complete. Run: bash start.sh`. Then you can unplug the pendrive.
+3. **`cd ~/SmartTraffic && bash start.sh`**: every time. After a minute or two it prints
+   `Smart Traffic is running` and the address, normally `http://localhost:8000`. A browser opens
+   by itself if the Pi has one.
 
-To stop it: `bash stop.sh` (in `~/SmartTraffic`).
+Press **Ctrl+C** in that window to stop it (or `bash stop.sh` from another window).
 
-**Tip:** you can also open the demo from another laptop or tablet on the same Wi-Fi, using the
-second address `start.sh` prints (`http://<pi-ip>:8000`). That is the smoother option: the
-other device then plays the three videos, so the Pi only runs the model.
+To watch from another laptop or tablet on the same Wi-Fi, open the second address `start.sh`
+prints (`http://<pi address>:8000`). That is the smoother way: the other device then plays the
+videos and the Pi only runs the model.
+
+## Settings (only if you want to change something)
+
+Edit `smarttraffic.conf` in `~/SmartTraffic` (port, local-only or Wi-Fi access, video folders,
+model), save, and run `bash start.sh` again. Optional: `bash start.sh --autostart` starts it at
+every boot; `bash start.sh --no-autostart` undoes that.
+
+## Connecting the Pi to Wi-Fi (only if setup asks for internet)
+
+Click the Wi-Fi icon on the desktop, or in a terminal:
+
+    nmcli device wifi list
+    nmcli device wifi connect "NETWORK NAME" password "PASSWORD"
+
+or plug in an Ethernet cable. Check with `ping -c 1 pypi.org`, then run `bash setup.sh` again.
 
 ## If something goes wrong
 
-- **"this needs 64-bit Raspberry Pi OS"**: the Pi runs the 32-bit system. Install
-  *Raspberry Pi OS (64-bit)* with Raspberry Pi Imager and start again from step 1.
-- **Setup stops while installing libraries**: there was no internet, or it dropped. Connect
-  the Pi to Wi-Fi (check that a web page opens) and run `bash setup.sh` again; it continues
-  where it stopped.
-- **"Port 8000 is already in use"**: Smart Traffic is perhaps already running (open the
-  address), or another program uses that port. Run `bash stop.sh`, or start on another port:
-  `PORT=8080 bash start.sh`.
-- **"Backend offline" in the browser**: the program is not running. Run `bash start.sh` again;
-  if it stops, the last lines of `run/server.log` say why.
-- **Slow or jerky**: the Pi runs the model with the same settings as the laptop (lighter
-  settings changed its decisions, so none are used), so it may be slower. Open the demo from
-  another device on the same Wi-Fi instead (see the tip above): the Pi then only runs the
-  model. Closing other programs on the Pi also helps.
-- **"a system library is missing"** during setup (Raspberry Pi OS *Lite*): run
-  `sudo apt install libgl1 libglib2.0-0`, then `bash setup.sh` again.
+Every message the scripts print, and what to do:
+
+| Message | What it means and what to do |
+|---|---|
+| `this needs a 64-bit system` | The Pi runs the 32-bit system. Re-flash the SD card with *Raspberry Pi OS (64-bit)* using Raspberry Pi Imager, then start again. |
+| `not enough free space` | Free some space: `sudo apt clean`, `sudo apt autoremove`, empty the Trash, delete big files in Downloads; or use a bigger SD card. Then run `bash setup.sh` again. |
+| `no internet connection, and this folder has no offline install files` | Connect Wi-Fi or Ethernet (see above), then run `bash setup.sh` again. |
+| `WARNING: this is an older Raspberry Pi` / `less than 2 GB of memory` | It runs, but slowly and it may run out of memory. A Pi 4 or 5 with 4 GB or more is better. |
+| `the offline install did not work` | Setup carries on by itself with the internet instead. Nothing to do unless it stops later. |
+| `installed with the system Python and library VERSION RANGES` | Neither the offline files nor the internet route worked, so a fallback was used. It runs, but the AI's decisions may differ slightly from the laptop's. Run `bash setup.sh` again with the pendrive's `offline` folder or internet to get the exact versions. |
+| `The system library ... is missing` | Setup installs it with `apt` (it may ask for your password) and carries on. If it cannot, run the `sudo apt install ...` command it prints. Unrelated `apt` warnings (e.g. about NodeSource) are harmless. |
+| `uses a 16 KB memory page size` (Pi 5) | A library does not support the Pi 5's default page size. Run `sudo nano /boot/firmware/config.txt`, add the line `kernel=kernel8.img` at the end, save (Ctrl+O, Enter, Ctrl+X), `sudo reboot`, then run the step again. |
+| `the backend did not start correctly` (end of setup) | Run `bash setup.sh` again. If it repeats, run `bash doctor.sh` and send a photo of the screen. |
+| `Smart Traffic is not set up yet ... Run bash setup.sh first` | Setup was never run or did not finish. Run `bash setup.sh` (from the pendrive). |
+| `Port 8000 is in use by ... Using port 8001 instead` | Another program has port 8000. Nothing to do: use the address printed afterwards. |
+| `Smart Traffic is already running` | It is running; open the address it names. To restart: `bash stop.sh`, then `bash start.sh`. |
+| `VIDEO_DIR ... has no ... .mp4` / `HOST ... must be` / `PORT must be` | A value in `smarttraffic.conf` is wrong. Fix it, or leave the value empty for the default. |
+| `the Pi is hot` / `under-voltage or throttling` | Add airflow or a fan, and use the official power supply. It runs slower until fixed. |
+| `Smart Traffic stopped while starting` / `The model failed to start` | The last lines of the log are printed. Run `bash start.sh` again; if it repeats, run `bash doctor.sh` and send a photo of the screen. |
+| "Backend offline" in the browser | The program is not running. Run `bash start.sh`. |
+| Slow or jerky | The Pi runs the model with the same settings as the laptop (lighter settings changed its decisions). Watch from another device on the same Wi-Fi (see above) and close other programs on the Pi. |
+
+For any other problem: `bash doctor.sh` prints what is needed to diagnose it; a photo of the
+screen is enough.
+
+## What is in the folder
+
+| Item | What it is |
+|---|---|
+| `setup.sh`, `start.sh`, `stop.sh` | The two steps, and stopping |
+| `smarttraffic.conf` | Optional settings |
+| `offline/` | Python, the libraries and `uv` for installing with no internet (stays on the pendrive) |
+| `media/model/` | The videos the AI reads (full quality) |
+| `videos/` | Lighter copies of the same videos, only for showing in the browser |
+| `engine/`, `bridge/`, `dist/` | The AI model, the program that runs it, and the website |
+| `requirements-pi.txt`, `requirements-pi-compat.txt` | Exact library versions, and the fallback ranges |
+| `doctor.sh` | Troubleshooting report |
+| `start.ps1`, `stop.ps1` | The same as start and stop, for a Windows laptop |

@@ -1,23 +1,22 @@
 #!/usr/bin/env bash
-# Stop Smart Traffic (started with start.sh).
-set -euo pipefail
+# Stop Smart Traffic and everything it started (no leftover processes).
+set -u -o pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$ROOT"
-if [[ ! -f run/server.pid ]]; then
-  echo "Smart Traffic is not running."
-  exit 0
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+cd "$ROOT" || exit 1
+# shellcheck source=tools/common.sh
+. "$ROOT/tools/common.sh" 2>/dev/null || { echo "tools/common.sh is missing." >&2; exit 1; }
+
+FOUND=0
+if [[ -f run/server.pid ]]; then
+  PID="$(cat run/server.pid)"
+  if [[ "$PID" =~ ^[0-9]+$ ]] && kill -0 "$PID" 2>/dev/null; then
+    kill_group "$PID"; FOUND=1
+  fi
+  rm -f run/server.pid
 fi
-PID="$(cat run/server.pid)"
-if kill -0 "$PID" 2>/dev/null; then
-  kill "$PID"
-  for _ in $(seq 1 15); do
-    kill -0 "$PID" 2>/dev/null || break
-    sleep 1
-  done
-  if kill -0 "$PID" 2>/dev/null; then kill -9 "$PID"; fi
-  echo "Smart Traffic stopped."
-else
-  echo "Smart Traffic was not running."
-fi
-rm -f run/server.pid
+# Anything left over from a crash: servers started from this folder's environment.
+for pid in $(pgrep -f "$ROOT/.venv/bin/python.* bridge/server/run.py" 2>/dev/null); do
+  kill_group "$pid"; FOUND=1
+done
+if (( FOUND )); then echo "Smart Traffic stopped."; else echo "Smart Traffic is not running."; fi

@@ -1,15 +1,22 @@
 # Build the Raspberry Pi package: pendrive/SmartTraffic/ (copy that folder to the pendrive).
 #
-#   powershell -ExecutionPolicy Bypass -File bridge\scripts\make_pendrive.ps1 [-SkipBuild] [-FullVideos]
+#   powershell -ExecutionPolicy Bypass -File bridge\scripts\make_pendrive.ps1 [-SkipBuild] [-FullVideos] [-NoOffline]
 #
 # Contents: the production UI build (dist/, no dev-only stress option), engine/ (the model),
-# bridge/ code + configs, start/stop/setup scripts, requirements-pi.txt, README_PI.md,
+# bridge/ code + configs, setup/start/stop/doctor scripts (+ tools/), smarttraffic.conf, requirements-pi.txt
+# and -compat.txt, README_PI.md, offline/ (see below, unless -NoOffline),
 # videos/approach_{east,south,west}.mp4 (what the browser plays: lighter 480p copies unless
 # -FullVideos) and media/model/ (the normalised clips the model reads, bridge/out/videos here).
 # The model never reads videos/, so the lighter browser copies cannot change a decision. Never node_modules, .git,
 # bridge/.venv, bridge/out, caches or tests. The package's own bridge.yaml points at media/model
 # and has no path from this laptop; the build fails if any laptop path is left in a text file.
-param([switch]$SkipBuild, [switch]$FullVideos)
+#
+# offline/ is what lets setup.sh run with NO internet on a 64-bit Raspberry Pi: every library of
+# requirements-pi.txt as a Python 3.11 aarch64 wheel, the uv binary and a standalone Python 3.11
+# (bridge\scriptsetch_offline.py downloads them once into bridge\out\offline_cache\). It stays on
+# the pendrive: setup.sh installs from it and does not copy it to the SD card. -NoOffline leaves it out
+# (setup.sh then needs internet).
+param([switch]$SkipBuild, [switch]$FullVideos, [switch]$NoOffline)
 
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -62,10 +69,11 @@ CopyTree "dist" "dist"
 CopyTree "engine" "engine"
 # bridge/: code and configs only.
 CopyTree "bridge" "bridge" -excludeDirs @(".venv", "out", "tests", "models") -excludeFiles @("README.md", "PROGRESS.md", "requirements.txt")
-foreach ($f in "start.sh", "stop.sh", "start.ps1", "stop.ps1", "setup.sh", "requirements-pi.txt", "README_PI.md") {
+foreach ($f in "start.sh", "stop.sh", "doctor.sh", "start.ps1", "stop.ps1", "setup.sh", "smarttraffic.conf", "requirements-pi.txt", "requirements-pi-compat.txt", "README_PI.md") {
     Need (Join-Path $root $f) "missing $f in the repo"
     Copy-Item (Join-Path $root $f) (Join-Path $out $f)
 }
+CopyTree "tools" "tools"
 New-Item -ItemType Directory -Force (Join-Path $out "videos"), (Join-Path $out "media\model") | Out-Null
 # Browser copies: 480p H.264 at ~0.8 Mbit/s, same frames per second, timestamps and length (the
 # feeds follow the shared clock), no audio. Cached in bridge/out/videos_lite/ until the source changes.
@@ -91,6 +99,22 @@ if ($FullVideos) {
 }
 foreach ($c in $modelClips) { Copy-Item (Join-Path $root "bridge\out\videos\$c") (Join-Path $out "media\model\$c") }
 
+# ---- offline install files (aarch64, Python 3.11) -----------------------------------------
+$offlineMB = 0
+if (-not $NoOffline) {
+    $venvPy = Join-Path $root "bridge\.venv\Scripts\python.exe"
+    $cache = Join-Path $root "bridge\out\offline_cache"
+    Write-Host "[pendrive] offline files (downloads on the first build)"
+    & $venvPy (Join-Path $root "bridge\scriptsetch_offline.py") $cache (Join-Path $root "requirements-pi.txt")
+    if ($LASTEXITCODE -ne 0) { throw "fetch_offline.py failed (internet needed for the first build; or use -NoOffline)" }
+    $offOut = Join-Path $out "offline"
+    New-Item -ItemType Directory -Force $offOut | Out-Null
+    Copy-Item (Join-Path $cache "wheels") (Join-Path $offOut "wheels") -Recurse
+    Copy-Item (Join-Path $cache "uv-aarch64") $offOut
+    Copy-Item (Join-Path $cache "python-3.11-aarch64.tar.gz") $offOut
+    $offlineMB = (Get-ChildItem $offOut -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
+}
+
 # ---- package config: relative paths only --------------------------------------------------
 $yamlPath = Join-Path $out "bridge\config\bridge.yaml"
 $yaml = [IO.File]::ReadAllText($yamlPath)
@@ -103,14 +127,24 @@ $md = [regex]::Replace($md, '(?m)^- Source repo: .*$', "- Source repo: Santhosh'
 [IO.File]::WriteAllText($srcMd, $md)
 
 # No path from this laptop may be left in any text file.
-$textExt = ".py", ".yaml", ".yml", ".json", ".md", ".sh", ".ps1", ".txt", ".csv", ".html", ".js", ".css"
-$leaks = Get-ChildItem $out -Recurse -File | Where-Object { $textExt -contains $_.Extension } |
+$textExt = ".py", ".yaml", ".yml", ".json", ".md", ".sh", ".ps1", ".txt", ".csv", ".html", ".js", ".css", ".conf"
+$leaks = Get-ChildItem $out -Recurse -File | Where-Object { $textExt -contains $_.Extension -and $_.FullName -notlike "*\offline\*" } |
     Select-String -Pattern ([regex]::Escape($env:USERPROFILE)), 'Users[\\/]+Juju' -List
 if ($leaks) { $leaks | ForEach-Object { Write-Host "  $($_.Path):$($_.LineNumber)" }; throw "laptop paths left in the package (above)" }
 
 # Shell scripts must keep LF line endings (FAT32 pendrive, bash on the Pi).
 foreach ($f in Get-ChildItem $out -Recurse -Filter *.sh) {
     if ([IO.File]::ReadAllText($f.FullName).Contains("`r")) { throw "$($f.FullName) has CRLF line endings" }
+}
+
+# Every pinned library must be in the wheelhouse (name and version), or offline setup would silently need the internet.
+if (-not $NoOffline) {
+    $have = (Get-ChildItem (Join-Path $out "offline\wheels") -Filter *.whl).Name | ForEach-Object { ($_ -split '-')[0].ToLower().Replace('_','-') + '==' + ($_ -split '-')[1] }
+    $missing = Get-Content (Join-Path $out "requirements-pi.txt") | Where-Object { $_ -match '^[A-Za-z0-9]' } | ForEach-Object {
+        $n,$v = $_ -split '=='; $key = $n.ToLower().Replace('_','-') + '==' + $v.Trim()
+        if ($have -notcontains $key) { $key }
+    }
+    if ($missing) { throw "not in offline/wheels: $($missing -join ', ')" }
 }
 
 # ---- size ---------------------------------------------------------------------------------
@@ -121,4 +155,4 @@ foreach ($d in Get-ChildItem $out -Directory) {
     $s = (Get-ChildItem $d.FullName -Recurse -File | Measure-Object Length -Sum).Sum
     Write-Host ("  {0,-10} {1,8:N1} MB" -f $d.Name, ($s / 1MB))
 }
-Write-Host ("  total      {0,8:N1} MB ({1} files)" -f ($total / 1MB), (Get-ChildItem $out -Recurse -File).Count)
+Write-Host ("  total      {0,8:N1} MB ({1} files); without offline/: {2:N1} MB" -f ($total / 1MB), (Get-ChildItem $out -Recurse -File).Count, (($total / 1MB) - $offlineMB))

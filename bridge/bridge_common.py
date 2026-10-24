@@ -29,6 +29,10 @@ def load_config(path: Path | str = CONFIG_PATH) -> dict:
     env = os.environ.get("PPO_REPO")
     if env:
         cfg["ppo_repo"] = env
+    # start.sh reads these from smarttraffic.conf; unset means "bridge.yaml as is".
+    video_dir = os.environ.get("SMART_TRAFFIC_VIDEO_DIR")
+    if video_dir:
+        cfg["normalised_videos_dir"] = video_dir
     return cfg
 
 

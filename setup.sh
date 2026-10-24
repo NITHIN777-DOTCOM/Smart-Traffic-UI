@@ -1,66 +1,427 @@
 #!/usr/bin/env bash
-# One-time setup on the Raspberry Pi (needs internet). Run it from the pendrive:
+# Smart Traffic: one-time setup. Run it from the pendrive:   bash setup.sh
 #
-#   bash setup.sh
-#
-# Copies this folder to ~/SmartTraffic (Python environments do not work from a FAT32/exFAT
-# pendrive, and the card is faster), creates a Python environment there and installs the
-# libraries in requirements-pi.txt. Afterwards: cd ~/SmartTraffic && bash start.sh
-set -euo pipefail
+# Copies this folder to ~/SmartTraffic and builds a private Python 3.11 environment there with
+# the exact library versions the model was tested with, so the decisions match the laptop's.
+# Order of attempts (the first that works wins):
+#   1. offline/   Python, uv and every library from the pendrive; needs no internet (64-bit ARM)
+#   2. internet   uv fetches Python 3.11 and the same libraries; no sudo, no apt
+#   3. fallback   the system Python (3.10-3.13) with version ranges; decisions may differ slightly
+# Safe to run again: a working environment is kept, a new one is built next to it and swapped in
+# only when it works. Everything is logged to ~/SmartTraffic/setup.log.
+set -u -o pipefail
 
-SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 DEST="${SMART_TRAFFIC_HOME:-$HOME/SmartTraffic}"
+mkdir -p "$DEST" 2>/dev/null || { echo "SETUP STOPPED: cannot create $DEST. Check that your home folder is writable." >&2; exit 1; }
+DEST="$(cd "$DEST" && pwd -P)"
+LOG="$DEST/setup.log"
+exec > >(tee -a "$LOG") 2>&1
 
-fail() { echo; echo "SETUP STOPPED: $*" >&2; exit 1; }
+# shellcheck source=tools/common.sh
+. "$SRC/tools/common.sh" 2>/dev/null || { echo "SETUP STOPPED: tools/common.sh is missing from $SRC. Copy the whole SmartTraffic folder from the pendrive again." >&2; exit 1; }
 
-echo "== Checking this computer"
-arch="$(uname -m)"
-bits="$(getconf LONG_BIT 2>/dev/null || echo unknown)"
-if [[ "$arch" != "aarch64" && "$arch" != "arm64" ]] || [[ "$bits" != "64" ]]; then
-  fail "this needs 64-bit Raspberry Pi OS (found: $arch, ${bits}-bit). Install 'Raspberry Pi OS (64-bit)' with Raspberry Pi Imager, then run setup.sh again."
+UV_VERSION="0.12.13"
+# Space the environment needs on top of the package itself: libraries ~2.0 GB, Python ~0.1 GB,
+# working room for the biggest download ~0.3 GB.
+ENV_NEED_KB=2400000
+IMPORT_CHECK='import numpy, scipy, sklearn, torch, torchvision, cv2, ultralytics, lap, matplotlib, PIL, yaml, requests, psutil, fastapi, starlette, pydantic, uvicorn, websockets, sumolib
+print("torch", torch.__version__, "| numpy", numpy.__version__, "| cv2", cv2.__version__)'
+
+say()  { echo "$*"; }
+step() { echo; echo "== $*"; }
+warn() { echo "   WARNING: $*"; }
+fail() {  # fail "what happened" "what to do"
+  echo
+  echo "SETUP STOPPED: $1"
+  [[ -n "${2:-}" ]] && printf '  What to do: %s\n' "$2"
+  echo "  (Details are in $LOG)"
+  exit 1
+}
+
+echo "=== Smart Traffic setup, $(date '+%Y-%m-%d %H:%M:%S') ==="
+
+# ---------------------------------------------------------------- helpers
+fetch() {  # fetch URL DEST: curl, else wget, else python3; 4 tries
+  local url=$1 dest=$2 i
+  for i in 1 2 3 4; do
+    if command -v curl >/dev/null 2>&1; then
+      curl -fL --connect-timeout 15 --retry 2 -# -o "$dest" "$url" && return 0
+    elif command -v wget >/dev/null 2>&1; then
+      wget -q --show-progress -T 20 -t 2 -O "$dest" "$url" && return 0
+    elif command -v python3 >/dev/null 2>&1; then
+      python3 -c "import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" "$url" "$dest" && return 0
+    else
+      return 1
+    fi
+    echo "   download failed (try $i of 4), retrying..."
+    sleep $((i * 3))
+  done
+  return 1
+}
+
+net_ok() {
+  if command -v curl >/dev/null 2>&1; then curl -fsS -m 10 -o /dev/null https://pypi.org/simple/pip/ 2>/dev/null
+  elif command -v wget >/dev/null 2>&1; then wget -q -T 10 -t 1 --spider https://pypi.org/simple/pip/ 2>/dev/null
+  elif command -v python3 >/dev/null 2>&1; then python3 -c "import urllib.request; urllib.request.urlopen('https://pypi.org/simple/pip/', timeout=10)" 2>/dev/null
+  else return 1; fi
+}
+
+WATCH_DIR=""
+run_logged() {  # run_logged "what it does" CMD...: output to the log, a progress line every 15 s
+  local label=$1; shift
+  say "   $label ..."
+  "$@" >>"$LOG" 2>&1 &
+  local pid=$! t0=$SECONDS el mb=""
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    el=$((SECONDS - t0))
+    if (( el > 0 && el % 15 == 0 )); then
+      [[ -n "$WATCH_DIR" && -d "$WATCH_DIR" ]] && mb=", $(du -sm "$WATCH_DIR" 2>/dev/null | cut -f1) MB so far"
+      say "   ... still working ($((el / 60)) min $((el % 60)) s$mb)"
+    fi
+  done
+  wait "$pid"
+}
+
+with_retries() {  # with_retries N "label" CMD...
+  local n=$1 label=$2 i; shift 2
+  for ((i = 1; i <= n; i++)); do
+    run_logged "$label${i:+ (try $i of $n)}" "$@" && return 0
+    say "   that did not work; waiting a moment before trying again"
+    sleep $((i * 5))
+  done
+  return 1
+}
+
+tail_log() { tail -n "${1:-12}" "$LOG" | sed 's/^/      | /'; }
+
+# ---------------------------------------------------------------- 1. the computer
+step "Checking this computer"
+ARCH="$(st_arch)"
+BITS="$(getconf LONG_BIT 2>/dev/null || echo unknown)"
+say "   $(os_name), $(uname -m), ${BITS}-bit userland, memory page size $(page_size)"
+[[ "$(uname -s)" == "Linux" ]] || fail "this is not Linux ($(uname -s))." "On Windows use start.ps1 (see README_PI.md)."
+if [[ "$BITS" != "64" || ( "$ARCH" != "aarch64" && "$ARCH" != "x86_64" ) ]]; then
+  fail "this needs a 64-bit system (found: $(uname -m), ${BITS}-bit)." \
+       "Re-flash the SD card with 'Raspberry Pi OS (64-bit)' using Raspberry Pi Imager, then run bash setup.sh again."
 fi
-PY=""
-for candidate in python3.11 python3; do
-  if command -v "$candidate" >/dev/null 2>&1 && [[ "$("$candidate" -c 'import sys; print("%d.%d" % sys.version_info[:2])')" == "3.11" ]]; then
-    PY="$(command -v "$candidate")"; break
+MODEL="$(pi_model)"
+[[ -n "$MODEL" ]] && say "   $MODEL"
+if [[ "$MODEL" =~ Raspberry\ Pi\ (Zero|[1-3])([^0-9]|$) ]]; then
+  warn "this is an older Raspberry Pi. The AI model will be very slow (a Raspberry Pi 4 or 5 is recommended). Continuing."
+fi
+RAM="$(ram_mb)"
+if [[ -n "$RAM" ]]; then
+  say "   ${RAM} MB memory"
+  (( RAM < 1900 )) && warn "less than 2 GB of memory. The model may run out of memory and stop. Close other programs; a 4 GB or 8 GB Pi is better."
+fi
+
+# Offline files on the pendrive (64-bit ARM only)?
+OFFLINE=0
+if [[ "$ARCH" == "aarch64" && -f "$SRC/offline/uv-aarch64" && -f "$SRC/offline/python-3.11-aarch64.tar.gz" ]] \
+   && compgen -G "$SRC/offline/wheels/torch-*.whl" >/dev/null; then
+  OFFLINE=1
+  say "   offline install files found on the pendrive: no internet needed"
+elif [[ "$ARCH" == "aarch64" ]]; then
+  say "   no offline install files in this folder: the internet will be used"
+fi
+
+# ---------------------------------------------------------------- 2. space
+step "Checking free space"
+PKG_KB="$(du -sk --exclude=offline --exclude=.venv --exclude=.venv.new --exclude=run "$SRC" 2>/dev/null | cut -f1)"
+[[ -z "$PKG_KB" || "$PKG_KB" -lt 1 ]] && PKG_KB=700000
+HAVE_PKG=0; [[ "$SRC" == "$DEST" || -f "$DEST/engine/ENGINE_SOURCE.md" ]] && HAVE_PKG=1
+NEED_KB=$ENV_NEED_KB
+(( HAVE_PKG )) || NEED_KB=$((NEED_KB + PKG_KB))
+FREE_KB="$(free_kb "$DEST")"
+OLD_VENV_KB=0; [[ -d "$DEST/.venv" ]] && OLD_VENV_KB="$(du -sk "$DEST/.venv" 2>/dev/null | cut -f1)"
+say "   needed about $((NEED_KB / 1024)) MB, free $((${FREE_KB:-0} / 1024)) MB in $DEST"
+FREE_BEFORE_CLEAN=0
+if [[ -n "$FREE_KB" ]] && (( FREE_KB < NEED_KB )); then
+  if (( FREE_KB + OLD_VENV_KB >= NEED_KB )) && [[ "$OLD_VENV_KB" -gt 0 ]]; then
+    say "   not enough room for a second copy of the environment: the old one will be replaced in place"
+    FREE_BEFORE_CLEAN=1
+  else
+    fail "not enough free space: about $((NEED_KB / 1024)) MB are needed, $((FREE_KB / 1024)) MB are free." \
+"free some space, then run bash setup.sh again. Quick ways:
+      sudo apt clean
+      sudo apt autoremove
+      empty the Trash (right-click the Trash on the desktop), delete large files in Downloads
+      or use a bigger SD card"
   fi
-done
-[[ -n "$PY" ]] || fail "Python 3.11 was not found (Raspberry Pi OS Bookworm includes it). Found: $(python3 --version 2>&1 || echo none)."
-"$PY" -c "import venv, ensurepip" 2>/dev/null || fail "Python's venv module is missing. Run: sudo apt install python3-venv   then run setup.sh again."
-echo "   64-bit OS, $("$PY" --version)"
-
-free_kb="$(df -Pk "$HOME" | awk 'NR==2 {print $4}')"
-if [[ -n "$free_kb" && "$free_kb" -lt 4000000 ]]; then
-  fail "less than 4 GB free in $HOME ($((free_kb / 1024)) MB). Free some space, then run setup.sh again."
 fi
 
-echo "== Copying the package to $DEST"
-mkdir -p "$DEST"
-if [[ "$(cd "$DEST" && pwd)" != "$SRC" ]]; then
-  # Everything except an old environment or run folder; a previous ~/SmartTraffic is updated in place.
-  tar -C "$SRC" --exclude=./.venv --exclude=./run -cf - . | tar -C "$DEST" -xf -
+# ---------------------------------------------------------------- 3. copy the package
+step "Copying the package to $DEST"
+if [[ "$SRC" == "$DEST" ]]; then
+  say "   already running from $DEST"
 else
-  echo "   (already running from $DEST)"
-fi
-cd "$DEST"
-
-echo "== Creating the Python environment (.venv)"
-[[ -x .venv/bin/python ]] || "$PY" -m venv .venv
-
-echo "== Installing libraries (several minutes; about 1 GB to download)"
-if ! .venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: -r requirements-pi.txt; then
-  fail "installing the libraries failed. Check the internet connection (open any web page), then run setup.sh again; it continues where it stopped."
-fi
-
-echo "== Checking the installation"
-if ! .venv/bin/python -c "import cv2, torch, ultralytics, fastapi, uvicorn" 2>/tmp/smarttraffic_check.log; then
-  if grep -q "libGL" /tmp/smarttraffic_check.log; then
-    fail "a system library is missing (Raspberry Pi OS Lite). Run: sudo apt install libgl1 libglib2.0-0   then run setup.sh again."
+  KEEP_CONF=""
+  if [[ -f "$DEST/smarttraffic.conf" ]]; then KEEP_CONF="$(mktemp)"; cp "$DEST/smarttraffic.conf" "$KEEP_CONF"; fi
+  # Not copied: the offline files (they stay on the pendrive), old environments, run state.
+  if ! tar -C "$SRC" --exclude=./offline --exclude=./.venv --exclude=./.venv.new --exclude=./.python \
+         --exclude=./run --exclude=./setup.log -cf - . | tar -C "$DEST" -xf -; then
+    fail "copying the files failed (is the pendrive still plugged in, and is there space left?)." \
+         "check the pendrive and run bash setup.sh again."
   fi
-  cat /tmp/smarttraffic_check.log >&2
-  fail "the libraries installed but do not load (details above)."
+  if [[ -n "$KEEP_CONF" ]]; then cp "$KEEP_CONF" "$DEST/smarttraffic.conf"; rm -f "$KEEP_CONF"; fi
+  say "   done"
 fi
+chmod +x "$DEST"/*.sh 2>/dev/null || true
+cd "$DEST" || fail "cannot enter $DEST."
+mkdir -p run
 
+# ---------------------------------------------------------------- 4. the Python environment
+VENV="$DEST/.venv"
+VENV_NEW="$DEST/.venv.new"
+REQ_HASH="$(sha256sum requirements-pi.txt 2>/dev/null | cut -c1-16)"
+WANT_STAMP="exact $REQ_HASH"
+UVBIN=""
+MODE=""
+
+env_works() {  # env_works PYTHON: runs and imports everything
+  [[ -x "$1" ]] && "$1" -c "$IMPORT_CHECK" >/dev/null 2>&1
+}
+
+uv_ok() { [[ -x "$1" ]] && "$1" --version >/dev/null 2>&1; }
+
+find_uv() {
+  if (( OFFLINE )); then
+    mkdir -p "$DEST/.tools"
+    cp "$SRC/offline/uv-aarch64" "$DEST/.tools/uv" && chmod +x "$DEST/.tools/uv"
+    uv_ok "$DEST/.tools/uv" && { UVBIN="$DEST/.tools/uv"; return 0; }
+  fi
+  uv_ok "$DEST/.tools/uv" && { UVBIN="$DEST/.tools/uv"; return 0; }
+  command -v uv >/dev/null 2>&1 && uv_ok "$(command -v uv)" && { UVBIN="$(command -v uv)"; return 0; }
+  return 1
+}
+
+get_uv_online() {
+  local name="uv-$ARCH-unknown-linux-gnu.tar.gz" base="https://github.com/astral-sh/uv/releases/download/$UV_VERSION" tmp sha
+  tmp="$(mktemp -d)"
+  say "   downloading uv $UV_VERSION"
+  if fetch "$base/$name" "$tmp/$name" && fetch "$base/$name.sha256" "$tmp/sum"; then
+    sha="$(cut -d' ' -f1 "$tmp/sum")"
+    if [[ "$(sha256sum "$tmp/$name" | cut -d' ' -f1)" == "$sha" ]] && tar -xzf "$tmp/$name" -C "$tmp"; then
+      mkdir -p "$DEST/.tools"
+      cp "$tmp"/uv-*/uv "$DEST/.tools/uv" && chmod +x "$DEST/.tools/uv"
+    fi
+  fi
+  rm -rf "$tmp"
+  uv_ok "$DEST/.tools/uv" && { UVBIN="$DEST/.tools/uv"; return 0; }
+  return 1
+}
+
+# Each build_* makes $VENV_NEW or returns non-zero.
+build_offline() {
+  say "   Python 3.11, uv and all libraries from the pendrive (no internet)"
+  local pybin="$DEST/.python/python/bin/python3.11" req="$DEST/requirements-pi.txt" wheels="$SRC/offline/wheels"
+  if ! "$pybin" --version >/dev/null 2>&1; then
+    rm -rf "$DEST/.python.new"; mkdir -p "$DEST/.python.new"
+    run_logged "Unpacking Python 3.11" tar -xzf "$SRC/offline/python-3.11-aarch64.tar.gz" -C "$DEST/.python.new" || return 1
+    rm -rf "$DEST/.python"; mv "$DEST/.python.new" "$DEST/.python"
+    "$pybin" --version >/dev/null 2>&1 || { say "   the bundled Python does not run on this system"; return 1; }
+  fi
+  rm -rf "$VENV_NEW"; WATCH_DIR="$VENV_NEW"
+  if find_uv; then
+    export UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+    if run_logged "Creating the environment" "$UVBIN" venv --python "$pybin" "$VENV_NEW" \
+       && run_logged "Installing libraries (a few minutes)" "$UVBIN" pip install --python "$VENV_NEW/bin/python" \
+            --no-cache --no-build --no-deps --no-index --find-links "$wheels" -r "$req"; then
+      WATCH_DIR=""; return 0
+    fi
+    say "   uv could not finish; trying plain pip from the same files"
+    rm -rf "$VENV_NEW"
+  fi
+  run_logged "Creating the environment" "$pybin" -m venv "$VENV_NEW" || return 1
+  run_logged "Installing libraries (a few minutes)" "$VENV_NEW/bin/python" -m pip install --no-cache-dir \
+      --disable-pip-version-check --only-binary=:all: --no-deps --no-index --find-links "$wheels" -r "$req" || return 1
+  WATCH_DIR=""
+}
+
+build_online() {
+  say "   Python 3.11 and all libraries from the internet (no sudo, no apt)"
+  net_ok || { say "   no internet connection"; return 1; }
+  find_uv || get_uv_online || { say "   could not get uv"; return 1; }
+  export UV_PYTHON_INSTALL_DIR="$DEST/.python-uv" UV_LINK_MODE=copy UV_HTTP_TIMEOUT=120 UV_PYTHON_PREFERENCE=only-managed
+  with_retries 3 "Downloading Python 3.11" "$UVBIN" python install 3.11 || return 1
+  rm -rf "$VENV_NEW"; WATCH_DIR="$VENV_NEW"
+  run_logged "Creating the environment" "$UVBIN" venv --python 3.11 "$VENV_NEW" || return 1
+  with_retries 3 "Downloading and installing libraries (several minutes, about 1 GB)" "$UVBIN" pip install \
+      --python "$VENV_NEW/bin/python" --no-cache --no-build --no-deps -r "$DEST/requirements-pi.txt" || return 1
+  WATCH_DIR=""
+}
+
+build_compat() {
+  say "   FALLBACK: the system Python with library version ranges"
+  net_ok || { say "   no internet connection"; return 1; }
+  local syspy="" c v
+  for c in python3.13 python3.12 python3.11 python3.10 python3; do
+    command -v "$c" >/dev/null 2>&1 || continue
+    v="$("$c" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" || continue
+    case "$v" in 3.10|3.11|3.12|3.13) syspy="$(command -v "$c")"; break ;; esac
+  done
+  [[ -n "$syspy" ]] || { say "   no system Python 3.10 to 3.13 found (python3 is $(python3 --version 2>&1 || echo missing))"; return 1; }
+  say "   using $syspy ($("$syspy" --version 2>&1))"
+  rm -rf "$VENV_NEW"; WATCH_DIR="$VENV_NEW"
+  local req="$DEST/requirements-pi-compat.txt"
+  if find_uv || get_uv_online; then
+    export UV_LINK_MODE=copy UV_HTTP_TIMEOUT=120
+    run_logged "Creating the environment" "$UVBIN" venv --python "$syspy" "$VENV_NEW" || return 1
+    with_retries 3 "Installing libraries (several minutes)" "$UVBIN" pip install --python "$VENV_NEW/bin/python" \
+        --no-cache --no-build -r "$req" || return 1
+    # ultralytics asks for the desktop OpenCV; keep only the headless one (no libGL needed).
+    "$UVBIN" pip uninstall --python "$VENV_NEW/bin/python" opencv-python opencv-python-headless >>"$LOG" 2>&1 || true
+    "$UVBIN" pip install --python "$VENV_NEW/bin/python" --no-cache --no-build --no-deps opencv-python-headless >>"$LOG" 2>&1 || return 1
+  else
+    run_logged "Creating the environment" "$syspy" -m venv "$VENV_NEW" \
+      || { say "   the system Python cannot make environments (Debian: the python3-venv package)"; return 1; }
+    with_retries 3 "Installing libraries (several minutes)" "$VENV_NEW/bin/python" -m pip install \
+        --no-cache-dir --disable-pip-version-check --only-binary=:all: -r "$req" || return 1
+    "$VENV_NEW/bin/python" -m pip uninstall -y opencv-python opencv-python-headless >>"$LOG" 2>&1 || true
+    "$VENV_NEW/bin/python" -m pip install --no-cache-dir --no-deps --only-binary=:all: opencv-python-headless >>"$LOG" 2>&1 || return 1
+  fi
+  WATCH_DIR=""
+}
+
+# A system library is missing (e.g. libgomp1)? Install it with apt and say why; unrelated apt
+# warnings never matter, only whether the install worked. Returns 0 when the imports now work.
+ensure_imports() {  # ensure_imports PYTHON
+  local py=$1 out rc attempt lib pkg pkgs sudo=""
+  [[ "$(id -u)" -ne 0 ]] && sudo="sudo"
+  for attempt in 1 2 3; do
+    out="$("$py" -c "$IMPORT_CHECK" 2>&1)"; rc=$?
+    if (( rc == 0 )); then echo "   $(tail -n 1 <<<"$out")"; return 0; fi
+    echo "$out" | tail -n 8 | sed 's/^/      | /'
+    if looks_like_page_size "$out" "$rc"; then
+      echo; echo "  $PAGE_SIZE_FIX"; return 1
+    fi
+    lib="$(grep -oE 'lib[A-Za-z0-9_.+-]+\.so(\.[0-9]+)*' <<<"$out" | head -n 1)"
+    [[ -n "$lib" ]] || return 1
+    case "$lib" in
+      libGL.so*|libGLdispatch*|libGLX*) pkg="libgl1" ;;
+      libglib-2.0*|libgthread-2.0*|libgobject-2.0*) pkg="libglib2.0-0" ;;
+      libgomp.so*) pkg="libgomp1" ;;
+      libstdc++.so*) pkg="libstdc++6" ;;
+      libgfortran.so*) pkg="libgfortran5" ;;
+      libopenblas*) pkg="libopenblas0" ;;
+      *) echo "   A system library is missing ($lib) and no automatic fix is known. Search for it with: apt-file search $lib"; return 1 ;;
+    esac
+    command -v apt-get >/dev/null 2>&1 || { echo "   $lib is missing; install the '$pkg' package with your system's package manager."; return 1; }
+    echo "   The system library $lib is missing. Installing '$pkg' with apt (it may ask for your password)."
+    pkgs="$pkg"
+    if ! $sudo apt-get install -y $pkgs >>"$LOG" 2>&1; then
+      # Unrelated repository warnings can make 'update' report an error; only the install matters.
+      $sudo apt-get update >>"$LOG" 2>&1 || echo "   (apt reported warnings while updating; ignored)"
+      $sudo apt-get install -y $pkgs >>"$LOG" 2>&1 || { echo "   Could not install $pkg. Run:  sudo apt install $pkg"; return 1; }
+    fi
+  done
+  return 1
+}
+
+step "Python environment"
+NEED_BUILD=1
+if [[ -x "$VENV/bin/python" && -f "$VENV/.smarttraffic-stamp" && "$(cat "$VENV/.smarttraffic-stamp" 2>/dev/null)" == "$WANT_STAMP" ]] \
+   && env_works "$VENV/bin/python"; then
+  say "   the existing environment is complete and up to date: kept"
+  NEED_BUILD=0; MODE="exact"
+fi
+if (( NEED_BUILD )); then
+  if (( FREE_BEFORE_CLEAN )); then rm -rf "$VENV"; fi
+  rm -rf "$VENV_NEW"
+  if ! (( OFFLINE )) && ! net_ok; then
+    fail "no internet connection, and this folder has no offline install files." \
+"connect the Raspberry Pi to the internet and run bash setup.sh again.
+      Ethernet: plug in the cable.
+      Wi-Fi: click the Wi-Fi icon on the desktop, or in a terminal:
+         nmcli device wifi list
+         nmcli device wifi connect \"NETWORK NAME\" password \"PASSWORD\"
+      Then check with: ping -c 1 pypi.org"
+  fi
+  BUILT=0
+  if (( OFFLINE )); then
+    if build_offline; then BUILT=1; MODE="exact"; else say "   the offline install did not work:"; tail_log 6; fi
+  fi
+  if (( ! BUILT )) && build_online; then BUILT=1; MODE="exact"; elif (( ! BUILT )); then [[ -s "$LOG" ]] && tail_log 6; fi
+  if (( ! BUILT )); then
+    if build_compat; then
+      BUILT=1; MODE="compat"
+      echo
+      warn "installed with the system Python and library VERSION RANGES, not the exact tested versions."
+      warn "The model's decisions may differ slightly from the laptop's. For identical decisions run"
+      warn "bash setup.sh again with internet or with the offline folder from the pendrive."
+    else
+      tail_log 10
+      fail "the Python libraries could not be installed." \
+"check the internet connection (Wi-Fi: nmcli device wifi connect \"NAME\" password \"PASSWORD\") and run bash setup.sh again;
+      it continues where it stopped. If it fails again, run bash doctor.sh and send a photo of the screen."
+    fi
+  fi
+  WANT_STAMP="$MODE $REQ_HASH"
+  [[ "$MODE" == "compat" ]] && WANT_STAMP="compat $(sha256sum requirements-pi-compat.txt | cut -c1-16)"
+
+  step "Checking the new environment"
+  if ! ensure_imports "$VENV_NEW/bin/python"; then
+    rm -rf "$VENV_NEW"
+    fail "the libraries installed but do not load (details above)." \
+         "run bash setup.sh again; if it repeats, run bash doctor.sh and send a photo of the screen."
+  fi
+  # Swap in. Scripts inside a venv carry its path, so repoint them at the final folder.
+  echo "$WANT_STAMP" > "$VENV_NEW/.smarttraffic-stamp"
+  rm -rf "$DEST/.venv.old"
+  [[ -d "$VENV" ]] && mv "$VENV" "$DEST/.venv.old"
+  mv "$VENV_NEW" "$VENV"
+  grep -rIl --exclude-dir=site-packages -e ".venv.new" "$VENV/bin" "$VENV/pyvenv.cfg" 2>/dev/null | while read -r f; do sed -i "s#/\.venv\.new#/.venv#g" "$f"; done
+  rm -rf "$DEST/.venv.old"
+  say "   environment ready ($MODE)"
+else
+  step "Checking the environment"
+  ensure_imports "$VENV/bin/python" || fail "the existing environment is damaged." "delete the folder $VENV and run bash setup.sh again."
+fi
+PY="$VENV/bin/python"
+
+# ---------------------------------------------------------------- 5. self-test
+step "Self-test: starting the backend for 10 seconds"
+export PYTHONDONTWRITEBYTECODE=1
+for d in bridge/out/live_*; do [[ -d "$d" ]] && echo "$d" >> run/.before_selftest; done
+PORT_TEST="$(next_free_port 18000)"
+st_launch run/selftest.log "$PY" bridge/server/run.py --host 127.0.0.1 --port "$PORT_TEST"
+SPID=$ST_PID
+STATE="down"
+for ((i = 0; i < 120; i++)); do
+  kill -0 "$SPID" 2>/dev/null || break
+  STATE="$(server_state "$PY" "$PORT_TEST")"
+  [[ "$STATE" == "down" ]] || break
+  sleep 1
+done
+OK=0
+if [[ "$STATE" != "down" ]]; then
+  OK=1
+  for ((i = 0; i < 10; i++)); do
+    sleep 1
+    kill -0 "$SPID" 2>/dev/null || { OK=0; break; }
+    [[ "$(server_state "$PY" "$PORT_TEST")" == "error" ]] && { OK=0; break; }
+  done
+fi
+SELFTEST_LOG="$(tail -n 15 run/selftest.log 2>/dev/null)"
+kill_group "$SPID"
+if [[ -d bridge/out ]]; then
+  for d in bridge/out/live_*; do
+    [[ -d "$d" ]] && ! grep -qxF "$d" run/.before_selftest 2>/dev/null && rm -rf "$d"
+  done
+fi
+rm -f run/.before_selftest
+if (( ! OK )); then
+  echo "$SELFTEST_LOG" | sed 's/^/      | /'
+  if looks_like_page_size "$SELFTEST_LOG" 139; then echo; echo "  $PAGE_SIZE_FIX"; fi
+  fail "the backend did not start correctly (details above)." \
+       "run bash setup.sh again; if it repeats, run bash doctor.sh and send a photo of the screen."
+fi
+say "   the backend started and ran without errors"
+
+echo "ok $(date '+%Y-%m-%d %H:%M:%S')" > "$VENV/.smarttraffic-ok"
 echo
-echo "Setup finished. To start Smart Traffic:"
-echo "   cd $DEST && bash start.sh"
+echo "Setup complete. Run: bash start.sh"
+[[ "$SRC" != "$DEST" ]] && echo "(in $DEST; the pendrive can be unplugged now)"
+exit 0

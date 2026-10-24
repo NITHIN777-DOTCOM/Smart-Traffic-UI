@@ -3,3 +3,7 @@
 
 # engine/ is a byte-for-byte copy checked by SHA-256 (engine/ENGINE_SOURCE.md): no line-ending conversion.
 engine/** -text
+
+# Package config and requirement lists are read on the Pi too.
+*.conf text eol=lf
+requirements*.txt text eol=lf
