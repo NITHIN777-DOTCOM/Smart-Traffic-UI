@@ -20,7 +20,7 @@ conf_get() {
 
 free_kb()  { df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}'; }
 ram_mb()   { awk '/^MemTotal:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null; }
-pi_model() { tr -d '\0' < /proc/device-tree/model 2>/dev/null; }
+pi_model() { [[ -r /proc/device-tree/model ]] && tr -d '\000' < /proc/device-tree/model; true; }
 page_size() { getconf PAGESIZE 2>/dev/null || echo unknown; }
 os_name()  { (. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-$NAME}") || uname -s; }
 

@@ -203,6 +203,9 @@ fi
 
 # ---- stay until the server ends or Ctrl+C
 while kill -0 "$SPID" 2>/dev/null; do sleep 1; done
+if [[ ! -f "$PIDFILE" ]]; then   # bash stop.sh removed it first: a normal stop
+  STOPPING=1; echo "Smart Traffic was stopped."; exit 0
+fi
 if (( ! STOPPING )); then
   rm -f "$PIDFILE"; STOPPING=1
   show_failure "Smart Traffic stopped unexpectedly. Last lines of run/server.log:"

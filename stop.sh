@@ -11,6 +11,7 @@ FOUND=0
 if [[ -f run/server.pid ]]; then
   PID="$(cat run/server.pid)"
   if [[ "$PID" =~ ^[0-9]+$ ]] && kill -0 "$PID" 2>/dev/null; then
+    rm -f run/server.pid   # first, so a waiting start.sh knows this is a normal stop
     kill_group "$PID"; FOUND=1
   fi
   rm -f run/server.pid

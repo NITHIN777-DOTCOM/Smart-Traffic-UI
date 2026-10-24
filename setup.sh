@@ -22,9 +22,13 @@ exec > >(tee -a "$LOG") 2>&1
 . "$SRC/tools/common.sh" 2>/dev/null || { echo "SETUP STOPPED: tools/common.sh is missing from $SRC. Copy the whole SmartTraffic folder from the pendrive again." >&2; exit 1; }
 
 UV_VERSION="0.12.13"
-# Space the environment needs on top of the package itself: libraries ~2.0 GB, Python ~0.1 GB,
-# working room for the biggest download ~0.3 GB.
-ENV_NEED_KB=2400000
+# On a 64-bit PC (x86_64) PyPI's torch is the CUDA build, which needs ~3 GB of nvidia libraries; the
+# laptop uses PyTorch's CPU build, so a PC gets it from there. The Pi's PyPI wheel is already CPU-only.
+EXTRA_INDEX=()
+[[ "$(uname -m)" == "x86_64" ]] && EXTRA_INDEX=(--extra-index-url https://download.pytorch.org/whl/cpu)
+# Space the environment needs on top of the package itself (~0.6 GB): the libraries unpack to
+# ~1.35 GB, Python ~0.1 GB, plus ~0.5 GB of room for the biggest download (torch, 0.45 GB).
+ENV_NEED_KB=2000000
 IMPORT_CHECK='import numpy, scipy, sklearn, torch, torchvision, cv2, ultralytics, lap, matplotlib, PIL, yaml, requests, psutil, fastapi, starlette, pydantic, uvicorn, websockets, sumolib
 print("torch", torch.__version__, "| numpy", numpy.__version__, "| cv2", cv2.__version__)'
 
@@ -249,7 +253,7 @@ build_online() {
   rm -rf "$VENV_NEW"; WATCH_DIR="$VENV_NEW"
   run_logged "Creating the environment" "$UVBIN" venv --python 3.11 "$VENV_NEW" || return 1
   with_retries 3 "Downloading and installing libraries (several minutes, about 1 GB)" "$UVBIN" pip install \
-      --python "$VENV_NEW/bin/python" --no-cache --no-build --no-deps -r "$DEST/requirements-pi.txt" || return 1
+      --python "$VENV_NEW/bin/python" --no-cache --no-build --no-deps "${EXTRA_INDEX[@]}" -r "$DEST/requirements-pi.txt" || return 1
   WATCH_DIR=""
 }
 
@@ -270,7 +274,7 @@ build_compat() {
     export UV_LINK_MODE=copy UV_HTTP_TIMEOUT=120
     run_logged "Creating the environment" "$UVBIN" venv --python "$syspy" "$VENV_NEW" || return 1
     with_retries 3 "Installing libraries (several minutes)" "$UVBIN" pip install --python "$VENV_NEW/bin/python" \
-        --no-cache --no-build -r "$req" || return 1
+        --no-cache --no-build "${EXTRA_INDEX[@]}" -r "$req" || return 1
     # ultralytics asks for the desktop OpenCV; keep only the headless one (no libGL needed).
     "$UVBIN" pip uninstall --python "$VENV_NEW/bin/python" opencv-python opencv-python-headless >>"$LOG" 2>&1 || true
     "$UVBIN" pip install --python "$VENV_NEW/bin/python" --no-cache --no-build --no-deps opencv-python-headless >>"$LOG" 2>&1 || return 1
@@ -278,7 +282,7 @@ build_compat() {
     run_logged "Creating the environment" "$syspy" -m venv "$VENV_NEW" \
       || { say "   the system Python cannot make environments (Debian: the python3-venv package)"; return 1; }
     with_retries 3 "Installing libraries (several minutes)" "$VENV_NEW/bin/python" -m pip install \
-        --no-cache-dir --disable-pip-version-check --only-binary=:all: -r "$req" || return 1
+        --no-cache-dir --disable-pip-version-check --only-binary=:all: "${EXTRA_INDEX[@]}" -r "$req" || return 1
     "$VENV_NEW/bin/python" -m pip uninstall -y opencv-python opencv-python-headless >>"$LOG" 2>&1 || true
     "$VENV_NEW/bin/python" -m pip install --no-cache-dir --no-deps --only-binary=:all: opencv-python-headless >>"$LOG" 2>&1 || return 1
   fi
