@@ -1,6 +1,7 @@
 # Python libraries for the Smart Traffic live backend on a Raspberry Pi 4/5
-# (64-bit Raspberry Pi OS Bookworm, Python 3.11). Installed by setup.sh:
-#   .venv/bin/pip install --only-binary=:all: -r requirements-pi.txt
+# (any 64-bit Linux; setup.sh builds Python 3.11 for it with uv). Installed by setup.sh:
+#   uv pip install --no-deps --only-binary=:all: -r requirements-pi.txt
+# --no-deps: the list is complete, and ultralytics would otherwise pull in the GUI opencv-python.
 #
 # Exactly the distributions the live server imports (traced from a real run of the model
 # and the web server) plus their dependencies, at the versions tested on the laptop
@@ -10,6 +11,11 @@
 # scikit-learn (+ joblib, threadpoolctl, narwhals, cloudpickle): the engine's lane fit tries it
 # first and falls back to scipy without it, so it is pinned to keep the Pi on the laptop's code path.
 # Not needed on Linux: colorama (Windows-only dependency of click).
+
+# opencv-python-headless: same cv2 and video decoder as opencv-python, no libGL/X needed (no code here uses imshow).
+# polars is left out: ultralytics imports it only in plotting/summary code the live server never runs
+# (checked: a live run with 'import polars' blocked, see PI_COMPAT_REPORT.md). It is the one pinned
+# library built on jemalloc, which can fail on the Pi 5's 16 KB memory pages.
 
 Jinja2==3.1.6
 MarkupSafe==3.0.3
@@ -40,12 +46,10 @@ narwhals==2.27.1
 networkx==3.6.1
 numpy==2.4.6
 nvidia-ml-py==13.615.71
-opencv-python==5.0.0.93
+opencv-python-headless==5.0.0.93
 opentelemetry-api==1.45.1
 packaging==26.3
 pillow==12.3.0
-polars==2.0.0
-polars-runtime-32==2.0.0
 psutil==7.2.2
 pydantic==2.14.1
 pydantic_core==2.50.1

@@ -1,0 +1,23 @@
+# LAST-RESORT fallback for setup.sh: used only when neither the offline files nor `uv` can give it
+# Python 3.11 and the exact pins in requirements-pi.txt. Version ranges, for the system Python
+# 3.10-3.13 on 64-bit Linux (aarch64 or x86_64). Wheels only, nothing is compiled.
+# Decisions may differ slightly from the laptop: other library versions can round numbers differently.
+# Lower bounds keep the lines that have wheels for every Python above; no upper bound on purpose.
+numpy>=2.0; python_version >= "3.13"
+numpy>=1.26,<2.3; python_version < "3.13"
+scipy>=1.11
+scikit-learn>=1.4
+torch>=2.2
+torchvision>=0.17
+ultralytics>=8.3
+opencv-python-headless>=4.8
+lap>=0.5
+matplotlib>=3.8
+pillow>=10
+PyYAML>=6
+requests>=2.31
+psutil>=5.9
+fastapi>=0.110
+uvicorn>=0.27
+websockets>=12
+sumolib>=1.19
