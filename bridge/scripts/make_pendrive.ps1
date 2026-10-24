@@ -13,7 +13,7 @@
 #
 # offline/ is what lets setup.sh run with NO internet on a 64-bit Raspberry Pi: every library of
 # requirements-pi.txt as a Python 3.11 aarch64 wheel, the uv binary and a standalone Python 3.11
-# (bridge\scriptsetch_offline.py downloads them once into bridge\out\offline_cache\). It stays on
+# (bridge\scripts\fetch_offline.py downloads them once into bridge\out\offline_cache\). It stays on
 # the pendrive: setup.sh installs from it and does not copy it to the SD card. -NoOffline leaves it out
 # (setup.sh then needs internet).
 param([switch]$SkipBuild, [switch]$FullVideos, [switch]$NoOffline)
@@ -105,7 +105,7 @@ if (-not $NoOffline) {
     $venvPy = Join-Path $root "bridge\.venv\Scripts\python.exe"
     $cache = Join-Path $root "bridge\out\offline_cache"
     Write-Host "[pendrive] offline files (downloads on the first build)"
-    & $venvPy (Join-Path $root "bridge\scriptsetch_offline.py") $cache (Join-Path $root "requirements-pi.txt")
+    & $venvPy (Join-Path $root "bridge\scripts\fetch_offline.py") $cache (Join-Path $root "requirements-pi.txt")
     if ($LASTEXITCODE -ne 0) { throw "fetch_offline.py failed (internet needed for the first build; or use -NoOffline)" }
     $offOut = Join-Path $out "offline"
     New-Item -ItemType Directory -Force $offOut | Out-Null
