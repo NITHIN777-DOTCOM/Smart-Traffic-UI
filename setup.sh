@@ -138,7 +138,7 @@ fi
 
 # ---------------------------------------------------------------- 2. space
 step "Checking free space"
-PKG_KB="$(du -sk --exclude=offline --exclude=.venv --exclude=.venv.new --exclude=run "$SRC" 2>/dev/null | cut -f1)"
+PKG_KB="$(du -sk --exclude="$SRC/offline" --exclude="$SRC/.venv" --exclude="$SRC/.venv.new" --exclude="$SRC/run" --exclude="$SRC/bridge/out" "$SRC" 2>/dev/null | cut -f1)"
 [[ -z "$PKG_KB" || "$PKG_KB" -lt 1 ]] && PKG_KB=700000
 HAVE_PKG=0; [[ "$SRC" == "$DEST" || -f "$DEST/engine/ENGINE_SOURCE.md" ]] && HAVE_PKG=1
 NEED_KB=$ENV_NEED_KB
@@ -168,9 +168,9 @@ if [[ "$SRC" == "$DEST" ]]; then
 else
   KEEP_CONF=""
   if [[ -f "$DEST/smarttraffic.conf" ]]; then KEEP_CONF="$(mktemp)"; cp "$DEST/smarttraffic.conf" "$KEEP_CONF"; fi
-  # Not copied: the offline files (they stay on the pendrive), old environments, run state.
+  # Not copied: the offline files (they stay on the pendrive), old environments, run state, old traces.
   if ! tar -C "$SRC" --exclude=./offline --exclude=./.venv --exclude=./.venv.new --exclude=./.python \
-         --exclude=./run --exclude=./setup.log -cf - . | tar -C "$DEST" -xf -; then
+         --exclude=./run --exclude=./bridge/out --exclude=./setup.log -cf - . | tar -C "$DEST" -xf -; then
     fail "copying the files failed (is the pendrive still plugged in, and is there space left?)." \
          "check the pendrive and run bash setup.sh again."
   fi
@@ -398,7 +398,7 @@ PORT_TEST="$(next_free_port 18000)"
 st_launch run/selftest.log "$PY" bridge/server/run.py --host 127.0.0.1 --port "$PORT_TEST"
 SPID=$ST_PID
 STATE="down"
-for ((i = 0; i < 120; i++)); do
+for ((i = 0; i < 300; i++)); do   # a cold start from an SD card can take minutes
   kill -0 "$SPID" 2>/dev/null || break
   STATE="$(server_state "$PY" "$PORT_TEST")"
   [[ "$STATE" == "down" ]] || break
