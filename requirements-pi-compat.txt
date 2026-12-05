@@ -3,6 +3,8 @@
 # 3.10-3.13 on 64-bit Linux (aarch64 or x86_64). Wheels only, nothing is compiled.
 # Decisions may differ slightly from the laptop: other library versions can round numbers differently.
 # Lower bounds keep the lines that have wheels for every Python above; no upper bound on purpose.
+# setup.sh adds PyTorch's CPU index (https://download.pytorch.org/whl/cpu): its torch/torchvision +cpu
+# builds sort above PyPI's same-numbered CUDA builds, and setup.sh checks torch.version.cuda is empty.
 numpy>=2.0; python_version >= "3.13"
 numpy>=1.26,<2.3; python_version < "3.13"
 scipy>=1.11

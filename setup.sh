@@ -23,14 +23,12 @@ exec > >(tee -a "$LOG") 2>&1
 . "$SRC/tools/common.sh" 2>/dev/null || { echo "SETUP STOPPED: tools/common.sh is missing from $SRC. Copy the whole SmartTraffic folder from the pendrive again." >&2; exit 1; }
 
 UV_VERSION="0.12.13"
-# On a 64-bit PC (x86_64) PyPI's torch is the CUDA build, which needs ~3 GB of nvidia libraries; the
-# laptop uses PyTorch's CPU build, so a PC gets it from there. The Pi's PyPI wheel is already CPU-only.
-EXTRA_INDEX=(); UV_INDEX=()
-if [[ "$(uname -m)" == "x86_64" ]]; then
-  EXTRA_INDEX=(--extra-index-url https://download.pytorch.org/whl/cpu)
-  # uv would otherwise take each library only from that index (it holds old copies of some, e.g. requests).
-  UV_INDEX=("${EXTRA_INDEX[@]}" --index-strategy unsafe-best-match)
-fi
+# torch and torchvision are the CPU builds (+cpu) from PyTorch's own index, on the Pi AND on a PC:
+# PyPI's Linux torch is a CUDA build on both aarch64 and x86_64 (it needs ~3 GB of NVIDIA libraries,
+# and without them `import torch` fails with "libcudart.so.*[0-9] not found"). The laptop uses +cpu too.
+EXTRA_INDEX=(--extra-index-url https://download.pytorch.org/whl/cpu)
+# uv would otherwise take each library only from that index (it holds old copies of some, e.g. requests).
+UV_INDEX=("${EXTRA_INDEX[@]}" --index-strategy unsafe-best-match)
 # Space the environment needs on top of the package itself (~0.6 GB): the libraries unpack to
 # ~1.35 GB, Python ~0.1 GB, plus ~0.5 GB of room for the biggest download (torch, 0.45 GB).
 ENV_NEED_KB=2000000

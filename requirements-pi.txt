@@ -6,8 +6,12 @@
 # Exactly the distributions the live server imports (traced from a real run of the model
 # and the web server) plus their dependencies, at the versions tested on the laptop
 # (bridge/requirements.txt). Every one has a cp311 manylinux aarch64 wheel or a pure-Python
-# wheel on PyPI (checked 2026-10-23), so nothing is compiled on the Pi. torch comes from PyPI:
-# its aarch64 wheel is the CPU build (the laptop uses the same version from PyTorch's +cpu index).
+# wheel (checked 2026-10-23), so nothing is compiled on the Pi.
+# torch and torchvision are the CPU builds (+cpu) from PyTorch's own index
+# (https://download.pytorch.org/whl/cpu; setup.sh and fetch_offline.py add it), exactly as on the laptop.
+# NOT PyPI's: since torch 2.x PyPI's aarch64 torch is a CUDA build (2.14.1+cu130) whose libtorch_cpu.so
+# needs libcudart/libcupti and other NVIDIA libraries, so `import torch` fails on a Raspberry Pi with
+# "libcudart.so.*[0-9] not found in the system path" (this broke the first Pi 5 install; see FIX_PI5_REPORT.md).
 # scikit-learn (+ joblib, threadpoolctl, narwhals, cloudpickle): the engine's lane fit tries it
 # first and falls back to scipy without it, so it is pinned to keep the Pi on the laptop's code path.
 # Not needed on Linux: colorama (Windows-only dependency of click).
@@ -64,8 +68,8 @@ starlette==1.9.0
 sumolib==1.18.0
 sympy==1.14.0
 threadpoolctl==3.7.0
-torch==2.14.1
-torchvision==0.29.1
+torch==2.14.1+cpu
+torchvision==0.29.1+cpu
 typing-inspection==0.4.4
 typing_extensions==4.16.0
 ultralytics==8.4.178

@@ -6,7 +6,9 @@ Fills CACHE_DIR (reused between builds) with what setup.sh needs to install with
   wheels/                        every library of REQUIREMENTS_FILE as a Python 3.11 aarch64 wheel
   uv-aarch64                     the uv binary (Linux aarch64)
   python-3.11-aarch64.tar.gz     standalone CPython 3.11 (python-build-standalone, install_only_stripped)
-Wheels are fetched with `pip download`; pip checks their hashes against PyPI. The two tarballs
+Wheels are fetched with `pip download` from PyPI plus PyTorch's CPU index (torch/torchvision are
+pinned as +cpu builds: PyPI's aarch64 torch is a CUDA build that cannot import on a Pi); pip checks
+their hashes against the index. Wheels in the cache that are no longer pinned are removed. The two tarballs
 are checked against the SHA-256 their release publishes. Nothing is ever executed here.
 """
 from __future__ import annotations
@@ -22,6 +24,7 @@ import urllib.request
 from pathlib import Path
 
 UV_VERSION = "0.12.13"   # the version tested on the laptop
+TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 
 
 def get(url: str) -> bytes:
@@ -51,9 +54,29 @@ def fetch_wheels(cache: Path, req_file: Path) -> None:
              ("manylinux_2_28_aarch64", "manylinux_2_17_aarch64", "manylinux2014_aarch64", "linux_aarch64")]
     cmd = [sys.executable, "-m", "pip", "download", "--disable-pip-version-check", "--no-deps",
            "--only-binary=:all:", "--implementation=cp", "--python-version=3.11", "--abi=cp311",
-           *plats, "-d", str(wheels), "-r", str(req_file)]
+           "--extra-index-url", TORCH_CPU_INDEX, *plats, "-d", str(wheels), "-r", str(req_file)]
     print("[offline] pip download (aarch64, cp311)")
     subprocess.run(cmd, check=True)
+    prune(wheels, req_file)
+
+
+def norm(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def prune(wheels: Path, req_file: Path) -> None:
+    """Delete cached wheels that are not an exact pin of req_file (e.g. the old CUDA torch)."""
+    pins = set()
+    for line in req_file.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if "==" in line:
+            name, ver = line.split("==", 1)
+            pins.add((norm(name), ver.strip()))
+    for w in sorted(wheels.glob("*.whl")):
+        name, ver = w.name.split("-")[:2]
+        if (norm(name), ver) not in pins:
+            print(f"[offline] removing {w.name} (not pinned in {req_file.name})")
+            w.unlink()
 
 
 def fetch_uv(cache: Path) -> None:
