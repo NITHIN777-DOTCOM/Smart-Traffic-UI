@@ -149,11 +149,18 @@ def ppo_show(cfg: dict, rel: str, commit: str | None = None) -> str:
 
 
 def bridge_git() -> dict:
-    """Commit of this (UI) repo and whether the bridge folder has uncommitted changes."""
-    head = subprocess.run(["git", "-C", str(UI_ROOT), "rev-parse", "HEAD"],
-                          capture_output=True, text=True, check=True).stdout.strip()
-    dirty = subprocess.run(["git", "-C", str(UI_ROOT), "status", "--porcelain", "--", "bridge"],
-                           capture_output=True, text=True, check=True).stdout.strip()
+    """Commit of this (UI) repo and whether the bridge folder has uncommitted changes.
+
+    The pendrive package (and a Pi installed from it) has no .git folder and often no git:
+    then both are None instead of a crash, and the manifest says why.
+    """
+    try:
+        head = subprocess.run(["git", "-C", str(UI_ROOT), "rev-parse", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", str(UI_ROOT), "status", "--porcelain", "--", "bridge"],
+                               capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return {"commit": None, "bridge_dirty": None, "note": "not a git checkout (e.g. the pendrive package)"}
     return {"commit": head, "bridge_dirty": bool(dirty)}
 
 
