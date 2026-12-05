@@ -32,8 +32,26 @@ UV_INDEX=("${EXTRA_INDEX[@]}" --index-strategy unsafe-best-match)
 # Space the environment needs on top of the package itself (~0.6 GB): the libraries unpack to
 # ~1.35 GB, Python ~0.1 GB, plus ~0.5 GB of room for the biggest download (torch, 0.45 GB).
 ENV_NEED_KB=2000000
-IMPORT_CHECK='import numpy, scipy, sklearn, torch, torchvision, cv2, ultralytics, lap, matplotlib, PIL, yaml, requests, psutil, fastapi, starlette, pydantic, uvicorn, websockets, sumolib
-print("torch", torch.__version__, "| numpy", numpy.__version__, "| cv2", cv2.__version__)'
+IMPORT_MODULES="numpy scipy sklearn torch torchvision cv2 ultralytics lap matplotlib PIL yaml requests psutil fastapi starlette pydantic uvicorn websockets sumolib"
+IMPORT_CHECK="import sys, ${IMPORT_MODULES// /, }
+if torch.version.cuda: sys.exit('torch ' + torch.__version__ + ' is a CUDA (GPU) build; this needs the CPU build (+cpu)')
+print('torch', torch.__version__, '| numpy', numpy.__version__, '| cv2', cv2.__version__)"
+# After a failed check: import one module at a time, so the screen can say which one failed and
+# why (its last error line), or which one was being imported when Python crashed with no message.
+IMPORT_PROBE="import importlib, sys, traceback
+for m in '$IMPORT_MODULES'.split():
+    print('TRY', m, flush=True)
+    try:
+        importlib.import_module(m)
+    except BaseException as e:
+        line = traceback.format_exception_only(type(e), e)[-1].strip().replace(chr(10), ' ')
+        print('FAIL', m, line[:400], flush=True)
+        sys.exit(3)
+    print('OK', m, flush=True)
+import torch
+if torch.version.cuda:
+    print('FAIL torch', 'torch ' + torch.__version__ + ' is a CUDA (GPU) build; this needs the CPU build (+cpu)', flush=True)
+    sys.exit(4)"
 
 say()  { echo "$*"; }
 step() { echo; echo "== $*"; }
@@ -292,20 +310,50 @@ build_compat() {
   WATCH_DIR=""
 }
 
+# Which module failed, and its last error line (or the signal that stopped Python with no message).
+# Sets PROBE_OUT and PROBE_RC for classify_failure.
+explain_import_failure() {  # explain_import_failure PYTHON
+  local py=$1 fail mod sig
+  PROBE_OUT="$("$py" -X faulthandler -c "$IMPORT_PROBE" 2>&1)"; PROBE_RC=$?
+  { echo "----- import probe (exit $PROBE_RC)"; echo "$PROBE_OUT"; } >>"$LOG"
+  fail="$(grep -E '^FAIL ' <<<"$PROBE_OUT" | tail -n 1)"
+  if [[ -n "$fail" ]]; then
+    echo "      | module that failed: $(cut -d' ' -f2 <<<"$fail")"
+    echo "      | its error: $(cut -d' ' -f3- <<<"$fail" | cut -c1-300)"
+    return
+  fi
+  mod="$(grep -E '^TRY ' <<<"$PROBE_OUT" | tail -n 1 | cut -d' ' -f2)"
+  if (( PROBE_RC == 0 )); then
+    echo "      | each module imports on its own; only the combined check failed (full text in $LOG)"
+  else
+    if (( PROBE_RC >= 128 )); then sig="signal $(kill -l $((PROBE_RC - 128)) 2>/dev/null || echo $((PROBE_RC - 128)))"; else sig="exit code $PROBE_RC"; fi
+    echo "      | Python stopped with no error message ($sig) while importing: ${mod:-(before the first module)}"
+    grep -vE '^(TRY|OK) ' <<<"$PROBE_OUT" | grep -v '^[[:space:]]*$' | tail -n 3 | cut -c1-300 | sed 's/^/      | /'
+  fi
+}
+
 # A system library is missing (e.g. libgomp1)? Install it with apt and say why; unrelated apt
 # warnings never matter, only whether the install worked. Returns 0 when the imports now work.
+# On failure FAIL_CLASS says why (classify_failure); the caller decides what to offer.
+FAIL_CLASS=""
 ensure_imports() {  # ensure_imports PYTHON
   local py=$1 out rc attempt lib pkg pkgs sudo=""
   [[ "$(id -u)" -ne 0 ]] && sudo="sudo"
+  FAIL_CLASS=""
   for attempt in 1 2 3; do
     out="$("$py" -c "$IMPORT_CHECK" 2>&1)"; rc=$?
     if (( rc == 0 )); then echo "   $(tail -n 1 <<<"$out")"; return 0; fi
-    echo "$out" | tail -n 8 | sed 's/^/      | /'
-    if looks_like_page_size "$out" "$rc"; then
-      echo; echo "  $PAGE_SIZE_FIX"; return 1
-    fi
-    lib="$(grep -oE 'lib[A-Za-z0-9_.+-]+\.so(\.[0-9]+)*' <<<"$out" | head -n 1)"
-    [[ -n "$lib" ]] || return 1
+    { echo "----- import check (exit $rc)"; echo "$out"; } >>"$LOG"
+    echo "   The libraries do not load:"
+    explain_import_failure "$py"
+    (( PROBE_RC > rc )) && rc=$PROBE_RC
+    FAIL_CLASS="$(classify_failure "$out"$'\n'"$PROBE_OUT" "$rc")"
+    case "$FAIL_CLASS" in
+      missing_lib) ;;
+      *) return 1 ;;   # CUDA build, page size, Python errors, crashes: after_failure explains
+    esac
+    lib="$(grep -oE 'lib[A-Za-z0-9_.+-]+\.so(\.[0-9]+)*: cannot open shared object file' <<<"$out"$'\n'"$PROBE_OUT" | head -n 1 | cut -d: -f1)"
+    [[ -n "$lib" ]] || { echo "   A system library is too old or does not match (see the error above)."; return 1; }
     case "$lib" in
       libGL.so*|libGLdispatch*|libGLX*) pkg="libgl1" ;;
       libglib-2.0*|libgthread-2.0*|libgobject-2.0*) pkg="libglib2.0-0" ;;
@@ -325,6 +373,39 @@ ensure_imports() {  # ensure_imports PYTHON
     fi
   done
   return 1
+}
+
+# After a failure, say what it means. The 4 KB kernel is offered only as the LAST resort: when the
+# page size is above 4 KB AND the failure is a page-size message from the loader or a crash with no
+# message. A CUDA build, a missing library or an ordinary Python error never leads there.
+after_failure() {  # after_failure CLASS PYTHON FOLDER_TO_SCAN
+  local cls=$1 py=$2 dir=$3
+  case "$cls" in
+    cuda) echo; echo "  $CUDA_EXPLAIN" ;;
+    pagesize|pagesize_maybe)
+      echo
+      echo "   Checking the installed libraries for 16 KB memory page support:"
+      if [[ -x "$py" && -d "$dir" && -f "$DEST/bridge/scripts/check_pagesize.py" ]]; then
+        "$py" -I "$DEST/bridge/scripts/check_pagesize.py" --quiet --live "$DEST/bridge/config/live_modules.txt" "$dir" 2>&1 \
+          | sed 's/^/      | /'
+      fi
+      if [[ "$cls" == pagesize_maybe ]]; then
+        echo "   Python crashed with no error message and no other cause was found (no missing library,"
+        echo "   no GPU build, no Python error), so the 16 KB memory pages are the remaining suspect."
+      fi
+      offer_4k_kernel ;;
+    missing_lib) echo "   A system library is missing or too old (named above). This is not a memory page-size problem." ;;
+    python) echo "   This is a Python error (the module and its error line are above), not a memory page-size problem." ;;
+    crash) echo "   Python crashed with no error message while importing the module named above." ;;
+  esac
+}
+
+next_step() {  # what to do, for fail(), after after_failure explained CLASS
+  case "$1" in
+    cuda) echo "copy the latest SmartTraffic folder from the pendrive and run bash setup.sh again." ;;
+    pagesize|pagesize_maybe) echo "follow the steps above (switch to the 4 KB kernel and restart the Pi), then run bash setup.sh again." ;;
+    *) echo "run bash setup.sh again; if it repeats, run bash doctor.sh and send a photo of the screen." ;;
+  esac
 }
 
 step "Python environment"
@@ -370,9 +451,9 @@ if (( NEED_BUILD )); then
 
   step "Checking the new environment"
   if ! ensure_imports "$VENV_NEW/bin/python"; then
+    after_failure "$FAIL_CLASS" "$VENV_NEW/bin/python" "$VENV_NEW"
     rm -rf "$VENV_NEW"
-    fail "the libraries installed but do not load (details above)." \
-         "run bash setup.sh again; if it repeats, run bash doctor.sh and send a photo of the screen."
+    fail "the libraries installed but do not load (details above)." "$(next_step "$FAIL_CLASS")"
   fi
   # Swap in. Scripts inside a venv carry its path, so repoint them at the final folder.
   echo "$WANT_STAMP" > "$VENV_NEW/.smarttraffic-stamp"
@@ -384,7 +465,13 @@ if (( NEED_BUILD )); then
   say "   environment ready ($MODE)"
 else
   step "Checking the environment"
-  ensure_imports "$VENV/bin/python" || fail "the existing environment is damaged." "delete the folder $VENV and run bash setup.sh again."
+  if ! ensure_imports "$VENV/bin/python"; then
+    after_failure "$FAIL_CLASS" "$VENV/bin/python" "$VENV"
+    case "$FAIL_CLASS" in
+      pagesize|pagesize_maybe|cuda) fail "the existing environment does not load." "$(next_step "$FAIL_CLASS")" ;;
+      *) fail "the existing environment does not load." "delete the folder $VENV and run bash setup.sh again." ;;
+    esac
+  fi
 fi
 PY="$VENV/bin/python"
 
@@ -412,6 +499,8 @@ if [[ "$STATE" != "down" ]]; then
   done
 fi
 SELFTEST_LOG="$(tail -n 15 run/selftest.log 2>/dev/null)"
+SELF_RC=0
+if ! kill -0 "$SPID" 2>/dev/null; then wait "$SPID" 2>/dev/null; SELF_RC=$?; fi   # the real exit code, if it stopped
 kill_group "$SPID"
 if [[ -d bridge/out ]]; then
   for d in bridge/out/live_*; do
@@ -420,10 +509,11 @@ if [[ -d bridge/out ]]; then
 fi
 rm -f run/.before_selftest
 if (( ! OK )); then
-  echo "$SELFTEST_LOG" | sed 's/^/      | /'
-  if looks_like_page_size "$SELFTEST_LOG" 139; then echo; echo "  $PAGE_SIZE_FIX"; fi
-  fail "the backend did not start correctly (details above)." \
-       "run bash setup.sh again; if it repeats, run bash doctor.sh and send a photo of the screen."
+  grep -v '^[[:space:]]*$' <<<"$SELFTEST_LOG" | cut -c1-300 | sed 's/^/      | /'
+  (( SELF_RC >= 128 )) && echo "      | the backend was stopped by signal $(kill -l $((SELF_RC - 128)) 2>/dev/null || echo $((SELF_RC - 128)))"
+  SELF_CLASS="$(classify_failure "$(tail -n 60 run/selftest.log 2>/dev/null)" "$SELF_RC")"
+  after_failure "$SELF_CLASS" "$PY" "$VENV"
+  fail "the backend did not start correctly (details above)." "$(next_step "$SELF_CLASS")"
 fi
 say "   the backend started and ran without errors"
 

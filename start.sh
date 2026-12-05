@@ -157,7 +157,10 @@ show_failure() {
   echo "$1" >&2
   tail -n 20 "$ROOT/run/server.log" >&2
   local txt; txt="$(tail -n 60 "$ROOT/run/server.log" 2>/dev/null)"
-  if looks_like_page_size "$txt" "${2:-0}"; then echo >&2; echo "$PAGE_SIZE_FIX" >&2; fi
+  case "$(classify_failure "$txt" "${2:-0}")" in   # a CUDA or missing-library error is never called a page-size problem
+    cuda) echo >&2; echo "$CUDA_EXPLAIN" >&2 ;;
+    pagesize|pagesize_maybe) echo >&2; echo "$PAGE_SIZE_FIX" >&2 ;;
+  esac
   echo "More help: bash doctor.sh" >&2
 }
 

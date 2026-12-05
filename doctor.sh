@@ -13,8 +13,16 @@ row() { printf '%-14s %s\n' "$1" "$2"; }
 echo "===== Smart Traffic doctor, $(date '+%Y-%m-%d %H:%M') ====="
 row "Folder" "$ROOT"
 row "OS" "$(os_name)"
-row "Arch" "$(uname -m), $(getconf LONG_BIT 2>/dev/null)-bit, memory page size $(page_size) (16384 on a Pi 5 can break libraries: see README_PI.md)"
+row "Arch" "$(uname -m), $(getconf LONG_BIT 2>/dev/null)-bit, memory page size $(page_size) (16384 is the Pi 5 default; the check below shows whether every library supports it)"
 M="$(pi_model)"; [[ -n "$M" ]] && row "Pi model" "$M"
+CFG="$(boot_config)"
+if [[ -z "$CFG" ]]; then
+  row "4 KB kernel" "no /boot/firmware/config.txt (not Raspberry Pi OS)"
+elif kernel8_set; then
+  row "4 KB kernel" "kernel=kernel8.img IS set in $CFG$( [[ "$(page_size)" != 4096 ]] && echo ' (but the page size is not 4096 yet: restart the Pi)')"
+else
+  row "4 KB kernel" "kernel=kernel8.img is not set in $CFG (normal; only needed if setup.sh says so)"
+fi
 row "Memory" "$(ram_mb) MB total, $(awk '/^MemAvailable:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null) MB available"
 row "Free space" "$(( $(free_kb "$ROOT" || echo 0) / 1024 )) MB in $ROOT"
 if command -v vcgencmd >/dev/null 2>&1; then
@@ -28,7 +36,12 @@ for u in "$ROOT/.tools/uv" "$(command -v uv 2>/dev/null)"; do [[ -n "$u" && -x "
 if [[ -n "$UV" ]]; then row "uv" "$("$UV" --version 2>&1)"; else row "uv" "not installed (setup.sh gets it)"; fi
 if [[ -x "$PY" ]]; then
   row "Environment" "$("$PY" --version 2>&1) at .venv ; stamp: $(cat .venv/.smarttraffic-stamp 2>/dev/null || echo none) ; setup finished: $([[ -f .venv/.smarttraffic-ok ]] && echo yes || echo NO)"
-  row "Libraries" "$("$PY" -c 'import torch, cv2, numpy; print("torch", torch.__version__, "cv2", cv2.__version__, "numpy", numpy.__version__)' 2>&1 | tail -n 1)"
+  row "Libraries" "$("$PY" -c 'import torch, cv2, numpy; print("torch", torch.__version__, "(CUDA build: WRONG, needs +cpu)" if torch.version.cuda else "(CPU build)", "cv2", cv2.__version__, "numpy", numpy.__version__)' 2>&1 | tail -n 1)"
+  # The same scan make_pendrive.ps1 runs: libraries that cannot load with 16 KB pages, missing libraries, CUDA builds.
+  if [[ -f bridge/scripts/check_pagesize.py ]]; then
+    echo "----- 16 KB page-size check of .venv (bridge/scripts/check_pagesize.py)"
+    "$PY" -I bridge/scripts/check_pagesize.py --quiet --live bridge/config/live_modules.txt .venv 2>&1 | cut -c1-160
+  fi
 else
   row "Environment" "MISSING: run bash setup.sh"
 fi

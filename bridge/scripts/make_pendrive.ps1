@@ -16,7 +16,13 @@
 # (bridge\scripts\fetch_offline.py downloads them once into bridge\out\offline_cache\). It stays on
 # the pendrive: setup.sh installs from it and does not copy it to the SD card. -NoOffline leaves it out
 # (setup.sh then needs internet).
-param([switch]$SkipBuild, [switch]$FullVideos, [switch]$NoOffline)
+#
+# Raspberry Pi 5 check (bridge\scripts\check_pagesize.py) on offline/: the build FAILS if a library the
+# live server loads (bridge\config\live_modules.txt + what those need) needs a library that is not
+# there, if torch is a CUDA build (both make `import torch` fail on any Pi), or if a live-path library
+# is not 16 KB aligned (it would not load on the Pi 5's default 16 KB-page kernel). -AllowPageSizeRisk
+# turns only the alignment failure into a warning (the Pi 5 would then need kernel=kernel8.img).
+param([switch]$SkipBuild, [switch]$FullVideos, [switch]$NoOffline, [switch]$AllowPageSizeRisk)
 
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -147,6 +153,30 @@ if (-not $NoOffline) {
     if ($missing) { throw "not in offline/wheels: $($missing -join ', ')" }
 }
 
+# Raspberry Pi 5 check: 16 KB alignment, missing libraries and CUDA builds on the live path.
+$pageCheckMsg = "skipped (-NoOffline: no wheelhouse to scan)"
+if (-not $NoOffline) {
+    $venvPy = Join-Path $root "bridge\.venv\Scripts\python.exe"
+    $offOut = Join-Path $out "offline"
+    Write-Host "[pendrive] Pi 5 page-size / library check (check_pagesize.py)"
+    & $venvPy -I (Join-Path $root "bridge\scripts\check_pagesize.py") --live (Join-Path $root "bridge\config\live_modules.txt") `
+        (Join-Path $offOut "wheels") (Join-Path $offOut "python-3.11-aarch64.tar.gz") (Join-Path $offOut "uv-aarch64")
+    $rc = $LASTEXITCODE
+    if ($rc -lt 0 -or $rc -gt 3) { throw "check_pagesize.py failed to run (exit $rc)" }
+    if ($rc -band 2) {
+        throw "Pi check FAILED: a library the live server loads needs a library that is not in the package, or torch is a CUDA build (list above). 'import torch' would fail on every Raspberry Pi. Fix requirements-pi.txt (torch/torchvision must be the +cpu builds) and rebuild."
+    }
+    if ($rc -band 1) {
+        if (-not $AllowPageSizeRisk) {
+            throw "Pi check FAILED: a library the live server loads is not 16 KB aligned (list above), so it cannot load on a Raspberry Pi 5 with its default kernel. Replace it with a 16 KB-aligned version, or rebuild with -AllowPageSizeRisk (the Pi 5 would then need kernel=kernel8.img; setup.sh offers to set it)."
+        }
+        Write-Warning "a live-path library is not 16 KB aligned (-AllowPageSizeRisk): a Pi 5 will need kernel=kernel8.img"
+        $pageCheckMsg = "RISK ACCEPTED: live-path library not 16 KB aligned (-AllowPageSizeRisk)"
+    } else {
+        $pageCheckMsg = "OK: live path 16 KB aligned, every library present, torch CPU build"
+    }
+}
+
 # ---- size ---------------------------------------------------------------------------------
 $total = (Get-ChildItem $out -Recurse -File | Measure-Object Length -Sum).Sum
 Write-Host ""
@@ -156,3 +186,4 @@ foreach ($d in Get-ChildItem $out -Directory) {
     Write-Host ("  {0,-10} {1,8:N1} MB" -f $d.Name, ($s / 1MB))
 }
 Write-Host ("  total      {0,8:N1} MB ({1} files); without offline/: {2:N1} MB" -f ($total / 1MB), (Get-ChildItem $out -Recurse -File).Count, (($total / 1MB) - $offlineMB))
+Write-Host "  Pi 5 check $pageCheckMsg"
