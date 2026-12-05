@@ -261,11 +261,16 @@ def main(argv: list[str] | None = None) -> int:
         if it.rel:
             stems.setdefault(SUFFIX.sub("", it.rel), []).append(it)
     queue = [it for it in items if a.all_live or it.always_live]
+    absent = []
     for s in sorted(live_list):
         if s in stems:
             queue += stems[s]
         else:
-            notes.append(f"live module {s} not found in the scanned files")
+            absent.append(s)
+    if absent:
+        notes.append(f"{len(absent)} of {len(live_list)} live modules are not in the scanned files "
+                     f"(normal when only part of the package is scanned): {', '.join(absent[:4])}"
+                     + (" ..." if len(absent) > 4 else ""))
     while queue:
         it = queue.pop()
         if it.live:
