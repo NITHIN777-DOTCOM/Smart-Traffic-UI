@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ClockControls, ClockScrub } from '../components/ClockControls'
+import { Minimizable } from '../components/Minimizable'
 import { clock } from '../data'
 import { useMode, useNode } from '../data/hooks'
 import { ARM_LABEL, MODE_LABEL } from '../data/labels'
@@ -113,10 +114,16 @@ export function HardwarePage() {
       ) : (
         <>
           <div className="hw-grid">
-            <Diagram snap={view.snap} />
-            <Controls snap={view.snap} sim={sim} available={available} />
+            <Minimizable id="hw-diagram" title="Hardware diagram">
+              <Diagram snap={view.snap} />
+            </Minimizable>
+            <Minimizable id="hw-status" title="Status and simulated events">
+              <Controls snap={view.snap} sim={sim} available={available} />
+            </Minimizable>
           </div>
-          <MessageLog entries={view.log} />
+          <Minimizable id="hw-log" title="Message log">
+            <MessageLog entries={view.log} />
+          </Minimizable>
           <p className="muted hw-foot">Buttons here test this page only. They reset when the page reloads.</p>
         </>
       )}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { dataSourceKind } from '../data'
 import { useNode } from '../data/hooks'
 import { formatClock } from '../data/signals'
+import { Minimizable } from './Minimizable'
 
 /** GET /api/system (bridge/server/app.py): the device and the model, straight from the backend. */
 export interface SystemInfo {
@@ -100,6 +101,7 @@ export function LiveProof() {
         </p>
       </div>
       <div className="proof">
+        <Minimizable id="live-device" title="Device">
         <div className="card proof-dev">
           <h2>
             <span className={`live-dot${running ? '' : ' off'}`} />
@@ -113,7 +115,6 @@ export function LiveProof() {
           <Tile label="Model" value={info ? (info.live.paused ? 'Paused' : running ? 'Running' : info.live.state) : '—'} />
           <Tile label="Decisions made" value={info ? String(info.live.decisions) : '—'} />
           <Tile label="CPU load" value={pctText(info?.cpu.percent)} meter={info?.cpu.percent ?? undefined} />
-          <Tile label="Temperature" value={info?.tempC != null ? `${info.tempC.toFixed(1)} °C` : 'n/a'} meter={info?.tempC ?? undefined} />
           <Tile
             label="Memory"
             value={mem ? `${(mem.usedMb / 1024).toFixed(1)} / ${(mem.totalMb / 1024).toFixed(1)} GB` : '—'}
@@ -136,6 +137,8 @@ export function LiveProof() {
             </span>
           )}
         </div>
+        </Minimizable>
+        <Minimizable id="live-log" title="Model log">
         <div className="card proof-log">
           <div className="chart-head">
             <h2>Model log</h2>
@@ -154,6 +157,7 @@ export function LiveProof() {
             ))}
           </div>
         </div>
+        </Minimizable>
       </div>
     </section>
   )

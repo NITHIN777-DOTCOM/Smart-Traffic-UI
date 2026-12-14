@@ -3,7 +3,6 @@ import { Link, Navigate, Outlet, Route, Routes, useParams } from 'react-router-d
 import { BackendBanner } from './components/BackendBanner'
 import { Header } from './components/Header'
 import { WhyPpoPanel } from './components/WhyPpoPanel'
-import { liveUi } from './data'
 import { NodeProvider } from './data/NodeProvider'
 import { nodeTitle, useNetwork } from './data/nodes'
 import { ControlPage } from './pages/ControlPage'
@@ -48,7 +47,7 @@ export function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       {/* Outside the routes: stays fixed while the pages change behind it. */}
-      {!liveUi && <WhyPpoPanel />}
+      <WhyPpoPanel />
       <BackendBanner />
     </>
   )

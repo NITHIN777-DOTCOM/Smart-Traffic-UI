@@ -12,6 +12,7 @@ import type {
   ObservedMetrics,
   RoundRobinCycle,
   RunInfo,
+  SimulationMetrics,
   SeriesPoint,
 } from '../types'
 import { isDecision, isMode, isSeriesPoint } from './guards'
@@ -105,7 +106,7 @@ type Push =
 
 interface StaticEvidence {
   runInfo: RunInfo
-  simulation: null
+  simulation: SimulationMetrics | null
   cycle: RoundRobinCycle
 }
 
@@ -128,6 +129,7 @@ export class ApiDataSource implements DataSource {
   readonly live = true
   readonly evidencePollMs = 5000
   private readonly base: string
+  private readonly staticBase: string
   private readonly clock: ClipClock
   private mode: Mode | null = null
   /** The backend run (hello.startedAt) and its current clip loop and clip time. */
@@ -146,9 +148,10 @@ export class ApiDataSource implements DataSource {
   private retryMs = RETRY_MIN_MS
   private staticEvidence: Promise<StaticEvidence> | null = null
 
-  constructor(clock: ClipClock, base = import.meta.env.VITE_API_BASE_URL ?? '') {
+  constructor(clock: ClipClock, base = import.meta.env.VITE_API_BASE_URL ?? '', staticBase = '') {
     this.clock = clock
     this.base = base.replace(/\/$/, '')
+    this.staticBase = staticBase
     clock.setRemote({ pause: () => this.hold(true), resume: () => this.hold(false) })
     this.connect()
     if (STRESS) {
@@ -428,12 +431,17 @@ export class ApiDataSource implements DataSource {
     }
   }
 
-  /** Run description from the running backend (GET /api/info): no saved results are read in live mode. */
+  /**
+   * Run description from the running backend (GET /api/info). The only saved file read in live mode is
+   * the SUMO comparison behind the Why PPO? panel (simulation_metrics.json), clearly labelled as simulation.
+   */
   private loadStaticEvidence(): Promise<StaticEvidence> {
     if (!this.staticEvidence) {
-      this.staticEvidence = getJson<{ runInfo: RunInfo; cycle: RoundRobinCycle }>(`${this.base}/api/info`).then(
-        ({ runInfo, cycle }) => ({ runInfo, simulation: null, cycle }),
-      )
+      const sim = getJson<SimulationMetrics>(`${this.staticBase}simulation_metrics.json`).catch(() => null)
+      this.staticEvidence = Promise.all([
+        getJson<{ runInfo: RunInfo; cycle: RoundRobinCycle }>(`${this.base}/api/info`),
+        sim,
+      ]).then(([{ runInfo, cycle }, simulation]) => ({ runInfo, simulation, cycle }))
       this.staticEvidence.catch(() => (this.staticEvidence = null))
     }
     return this.staticEvidence

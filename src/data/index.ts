@@ -38,10 +38,10 @@ export function sourceFor(node: NodeDef): DataSource {
     if (dataSourceKind === 'mock') s = new MockDataSource(clock, node.id)
     else {
       if (!node.dataDir) throw new Error(`${node.id} has no data folder (planned node)`)
-      // The live source reads everything from the running backend (no saved results).
+      // The live source reads its run data from the backend; only the Why PPO? panel reads the saved SUMO file.
       s =
         dataSourceKind === 'api'
-          ? new ApiDataSource(clock, node.apiBaseUrl)
+          ? new ApiDataSource(clock, node.apiBaseUrl, `${DATA_ROOT}${node.dataDir}`)
           : new StaticDataSource(clock, `${DATA_ROOT}${node.dataDir}`, node.id)
     }
     sources.set(node.id, s)

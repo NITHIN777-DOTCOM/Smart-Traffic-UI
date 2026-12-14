@@ -72,10 +72,12 @@ function CopyTree($from, $to, [string[]]$excludeDirs = @(), [string[]]$excludeFi
 
 Write-Host "[pendrive] copying"
 CopyTree "dist" "dist"
-# Live-only package: drop the recorded replay outputs (timelines, metrics, SUMO tables). The Pi UI reads
+# Live-only package: drop the recorded replay outputs (timelines, observed metrics, run info). The Pi UI reads
 # everything from the running model (/api/info, /api/live/evidence, /ws/decisions), so nothing saved
 # can be shown. Only the map layout (map.json, nodes.json) stays.
-$recorded = Get-ChildItem (Join-Path $out "dist\data\nodes") -Recurse -File -Filter *.json -ErrorAction SilentlyContinue
+# simulation_metrics.json stays: the Why PPO? panel shows it, labelled as SUMO simulation.
+$recorded = Get-ChildItem (Join-Path $out "dist\data\nodes") -Recurse -File -Filter *.json -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -ne "simulation_metrics.json" }
 foreach ($f in $recorded) { Remove-Item $f.FullName }
 Write-Host ("[pendrive] removed {0} recorded result files from dist/data/nodes (live-only package)" -f @($recorded).Count)
 CopyTree "engine" "engine"

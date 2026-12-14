@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Bar, BarChart, Legend, Tooltip, XAxis, YAxis } from 'recharts'
 import { ArmBinsChart } from '../components/ArmBinsChart'
 import { LiveProof } from '../components/LiveProof'
+import { Minimizable } from '../components/Minimizable'
 import { ChartCard } from '../components/charts'
 import { AXIS, LEGEND, TOOLTIP } from '../components/chartStyle'
 import { ClockControls, ClockScrub } from '../components/ClockControls'
@@ -109,6 +110,7 @@ function Observed({ ev, mode }: { ev: Evidence; mode: Mode }) {
       <LiveCharts ev={ev} mode={mode} />
 
       <div className="chart-grid">
+        <Minimizable id="chart-share" title="Green, yellow and red time per road">
         <ChartCard title="Green, yellow and red time per road" sub="% of the clip">
           <BarChart data={shareRows} layout="vertical" margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
             <XAxis type="number" {...AXIS} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} />
@@ -120,12 +122,15 @@ function Observed({ ev, mode }: { ev: Evidence; mode: Mode }) {
             ))}
           </BarChart>
         </ChartCard>
-        <LongestRedTable ev={ev} modes={modes} />
+        </Minimizable>
+        <Minimizable id="table-longest-red" title="Longest red per road">
+          <LongestRedTable ev={ev} modes={modes} />
+        </Minimizable>
       </div>
 
-      {mode === 'ppo' && <PpoLog c={o.ppo} />}
-      {mode === 'lqf' && o.lqf && <LqfLog c={o.lqf} />}
-      {mode === 'round_robin' && <RoundRobinNote ev={ev} />}
+      <Minimizable id={`log-${mode}`} title="Decision log">
+        {mode === 'ppo' ? <PpoLog c={o.ppo} /> : mode === 'lqf' && o.lqf ? <LqfLog c={o.lqf} /> : <RoundRobinNote ev={ev} />}
+      </Minimizable>
     </section>
   )
 }
@@ -159,11 +164,13 @@ function ModeKpi({ ev, mode }: { ev: Evidence; mode: Mode }) {
 
 function Kpi({ label, value, sub, hero }: { label: string; value: string; sub: string; hero?: boolean }) {
   return (
-    <div className={`tile kpi${hero ? ' kpi-hero' : ''}`}>
-      <span className="kpi-label">{label}</span>
-      <span className="kpi-value num">{value}</span>
-      <span className="kpi-sub muted">{sub}</span>
-    </div>
+    <Minimizable id={`kpi-${label}`} title={label}>
+      <div className={`tile kpi${hero ? ' kpi-hero' : ''}`}>
+        <span className="kpi-label">{label}</span>
+        <span className="kpi-value num">{value}</span>
+        <span className="kpi-sub muted">{sub}</span>
+      </div>
+    </Minimizable>
   )
 }
 
@@ -205,7 +212,8 @@ function LiveCharts({ ev, mode }: { ev: Evidence; mode: Mode }) {
       </div>
       <ClockScrub />
       <div className="chart-grid">
-        <ArmBinsChart
+        <Minimizable id="chart-vehicles" title="Vehicles per road">
+          <ArmBinsChart
           title="Vehicles per road"
           sub={`average per ${binS} s`}
           yLabel="vehicles in view"
@@ -215,8 +223,10 @@ function LiveCharts({ ev, mode }: { ev: Evidence; mode: Mode }) {
           axis={vehiclesAxis}
           binS={binS}
           format={(v) => v.toFixed(1)}
-        />
-        <ArmBinsChart
+          />
+        </Minimizable>
+        <Minimizable id="chart-queue" title="Queue per road">
+          <ArmBinsChart
           title="Queue per road"
           sub={`average per ${binS} s`}
           yLabel="normalised queue"
@@ -226,7 +236,8 @@ function LiveCharts({ ev, mode }: { ev: Evidence; mode: Mode }) {
           axis={queueAxis}
           binS={binS}
           format={(v) => v.toFixed(2)}
-        />
+          />
+        </Minimizable>
       </div>
     </section>
   )
