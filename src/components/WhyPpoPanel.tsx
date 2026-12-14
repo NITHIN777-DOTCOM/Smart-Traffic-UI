@@ -77,7 +77,7 @@ function WhyPpoFloat() {
   /** Whether the last press began on the drag handle (pointer capture retargets the dblclick to the header). */
   const pressedHandle = useRef(false)
 
-  const why = ev?.simulation.whyPpo
+  const why = ev?.simulation?.whyPpo
   const auto = mode === 'ppo' && !onLive ? saved : false // LQF / round robin / Live Junction: collapsed to the pill
   const open = override && override.where === where ? override.open : auto
 

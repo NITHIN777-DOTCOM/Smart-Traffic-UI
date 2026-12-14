@@ -626,3 +626,19 @@
   white-space: nowrap;
   font-size: 13px;
 }
+
+/* Decision large and readable on a recording */
+.decision-card h2 {
+  font-size: 20px;
+}
+.decision-text {
+  font-size: 34px;
+  line-height: 1.15;
+  color: var(--accent-light);
+}
+.decision-main {
+  font-size: 16px;
+}
+.decision-arms li {
+  font-size: 17px;
+}

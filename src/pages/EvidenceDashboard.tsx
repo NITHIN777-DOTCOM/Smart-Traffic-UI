@@ -9,6 +9,7 @@ import { ClockControls, ClockScrub } from '../components/ClockControls'
 import { UI_CONFIG, type ChartBinS } from '../config/ui'
 import { binSeries, completedBins, meanUpTo, niceAxis, pointsUpTo, revealBins } from '../data/bins'
 import { useClock, useEvidence, useMode, useNode } from '../data/hooks'
+import { liveUi } from '../data'
 import { ARM_LABEL, MODE_LABEL, MODE_SHORT, SIGNAL_LABEL } from '../data/labels'
 import { cycleText } from '../data/modeText'
 import { ARMS, formatClock } from '../data/signals'
@@ -51,8 +52,7 @@ function Body({ ev, mode }: { ev: Evidence; mode: Mode }) {
   return (
     <>
       <Observed ev={ev} mode={mode} />
-      <LiveProof />
-      <Simulation ev={ev} />
+      {ev.simulation && !liveUi && <Simulation ev={ev} />}
     </>
   )
 }
@@ -103,6 +103,8 @@ function Observed({ ev, mode }: { ev: Evidence; mode: Mode }) {
         />
         <Kpi label="Vehicles tracked" value={int.format(tracks)} sub="across 3 cameras" hero />
       </div>
+
+      <LiveProof />
 
       <LiveCharts ev={ev} mode={mode} />
 
@@ -405,7 +407,7 @@ function SimTable({ title, head, children }: { title: string; head: string[]; ch
 }
 
 function Simulation({ ev }: { ev: Evidence }) {
-  const s = ev.simulation
+  const s = ev.simulation!
   const rh = s.rushHour.rows
   const best = {
     queue: Math.min(...rh.map((r) => r.queue)),

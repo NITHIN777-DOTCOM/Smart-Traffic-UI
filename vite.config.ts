@@ -38,9 +38,24 @@ function spaFallback(): Plugin {
   }
 }
 
+/**
+ * Live build (VITE_DATA_SOURCE unset or `api`): leave the mock and recorded-replay sources out of the
+ * bundle entirely, so the Pi UI can only show what the running model sends.
+ */
+const source = process.env.VITE_DATA_SOURCE ?? 'api'
+const stub = resolve(__dirname, 'src/data/stubs/NoDataSource.ts')
+const liveOnlyAlias =
+  source === 'api'
+    ? [
+        { find: /^\.\/mock\/MockDataSource$/, replacement: stub },
+        { find: /^\.\/static\/StaticDataSource$/, replacement: stub },
+      ]
+    : []
+
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react(), localVideos(), spaFallback()],
+  resolve: { alias: liveOnlyAlias },
   base: BASE,
   server: {
     port: 5173,

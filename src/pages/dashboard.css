@@ -530,3 +530,48 @@
   .live-dot { animation: none; }
 }
 .proof-stale { color: var(--sig-yellow); }
+
+/* Results large and readable on a recording */
+.kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+.kpi {
+  padding: 22px 24px;
+}
+.kpi-label {
+  font-size: 16px;
+  color: var(--text);
+}
+.kpi-value {
+  font-size: 52px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.kpi-sub {
+  font-size: 15px;
+}
+.section-head h2,
+.evidence-section > .section-head h2 {
+  font-size: 30px;
+}
+.decisions table {
+  font-size: 17px;
+}
+.decisions th {
+  font-size: 14px;
+}
+.decisions td.cell-best {
+  font-size: 18px;
+}
+.proof-tile strong {
+  font-size: 28px;
+}
+.proof-tile small {
+  font-size: 14px;
+}
+.proof-dev h2 {
+  font-size: 20px;
+}
+.proof-lines {
+  font-size: 14px;
+}

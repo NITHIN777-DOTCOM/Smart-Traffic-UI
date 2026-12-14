@@ -13,7 +13,6 @@ import type {
   RoundRobinCycle,
   RunInfo,
   SeriesPoint,
-  SimulationMetrics,
 } from '../types'
 import { isDecision, isMode, isSeriesPoint } from './guards'
 
@@ -106,7 +105,7 @@ type Push =
 
 interface StaticEvidence {
   runInfo: RunInfo
-  simulation: SimulationMetrics
+  simulation: null
   cycle: RoundRobinCycle
 }
 
@@ -130,7 +129,6 @@ export class ApiDataSource implements DataSource {
   readonly evidencePollMs = 5000
   private readonly base: string
   private readonly clock: ClipClock
-  private readonly staticBase: string
   private mode: Mode | null = null
   /** The backend run (hello.startedAt) and its current clip loop and clip time. */
   private session: string | null = null
@@ -148,10 +146,9 @@ export class ApiDataSource implements DataSource {
   private retryMs = RETRY_MIN_MS
   private staticEvidence: Promise<StaticEvidence> | null = null
 
-  constructor(clock: ClipClock, base = import.meta.env.VITE_API_BASE_URL ?? '', staticBase = '') {
+  constructor(clock: ClipClock, base = import.meta.env.VITE_API_BASE_URL ?? '') {
     this.clock = clock
     this.base = base.replace(/\/$/, '')
-    this.staticBase = staticBase
     clock.setRemote({ pause: () => this.hold(true), resume: () => this.hold(false) })
     this.connect()
     if (STRESS) {
@@ -431,17 +428,12 @@ export class ApiDataSource implements DataSource {
     }
   }
 
+  /** Run description from the running backend (GET /api/info): no saved results are read in live mode. */
   private loadStaticEvidence(): Promise<StaticEvidence> {
     if (!this.staticEvidence) {
-      const base = this.staticBase
-      this.staticEvidence = Promise.all([
-        getJson<RunInfo>(`${base}run_info.json`),
-        getJson<SimulationMetrics>(`${base}simulation_metrics.json`),
-        getJson<{ cycle?: RoundRobinCycle }>(`${base}round_robin_timeline.json`),
-      ]).then(([runInfo, simulation, rr]) => {
-        if (!rr.cycle) throw new Error('round_robin_timeline.json has no cycle')
-        return { runInfo, simulation, cycle: rr.cycle }
-      })
+      this.staticEvidence = getJson<{ runInfo: RunInfo; cycle: RoundRobinCycle }>(`${this.base}/api/info`).then(
+        ({ runInfo, cycle }) => ({ runInfo, simulation: null, cycle }),
+      )
       this.staticEvidence.catch(() => (this.staticEvidence = null))
     }
     return this.staticEvidence

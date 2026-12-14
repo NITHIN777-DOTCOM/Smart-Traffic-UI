@@ -261,6 +261,10 @@ def test_endpoint_shapes(live):
         assert set(p) == {"t", "queue", "queueNormalised", "vehicles"}
     assert client.post("/api/mode", json={"mode": "fixed"}).status_code == 400
 
+    info = client.get("/api/info").json()
+    assert info["runInfo"]["decisionIntervalS"] == 30 and info["runInfo"]["clipS"] == CLIP_S
+    assert info["cycle"]["cycleS"] == 90 and info["cycle"]["greenS"] == 25
+    assert info["runInfo"]["modes"] == {"ppo": True, "lqf": True, "round_robin": True}
     sysinfo = client.get("/api/system").json()
     assert set(sysinfo) == {"device", "cpu", "tempC", "mem", "torch", "live", "latencies", "log"}
     assert sysinfo["device"]["arch"] and sysinfo["device"]["cores"] >= 1

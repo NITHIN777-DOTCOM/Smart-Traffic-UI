@@ -123,3 +123,40 @@ def system_info(engine) -> dict:
         "latencies": lat,
         "log": _log(rows),
     }
+
+
+def run_info(engine) -> dict:
+    """GET /api/info: what the live UI needs to describe the run, from the running engine's own
+    configuration (no saved results). Shaped like RunInfo + RoundRobinCycle in src/data/types.ts."""
+    cfg = engine.cfg
+    mi = engine.model_info or {}
+    di = float(cfg["decision_interval_s"])
+    y, ar = float(cfg["yellow_s"]), float(cfg["all_red_s"])
+    arms = [a.lower() for a in cfg["source_videos"]]
+    provisional = bool(mi.get("provisional", False))
+    with engine.lock:
+        modes = dict(engine.available)
+    return {
+        "runInfo": {
+            "generatedAt": engine.started_at, "node": None, "modes": modes,
+            "modelFile": mi.get("modelFile", ""), "modelDisplay": mi.get("modelFile", ""), "modelSha256": "",
+            "rewardLabel": mi.get("rewardLabel") or "ALIGNED", "rewardFile": None,
+            "provisional": provisional,
+            "provisionalLabel": "Provisional: old-reward model" if provisional else None,
+            "deployment": None, "ppoCommit": "", "bridgeCommit": None, "bridgeDirtyAtRun": None,
+            "converterSha256": "", "configSha256": None,
+            "seeds": {"seed": cfg.get("seed"), "seeded": None, "torchThreads": cfg.get("torch_threads"),
+                      "policyAction": None},
+            "overrides": [], "cadenceNote": None,
+            "cameras": {"inputs": 4, "cameras": arms, "emptyInputs": ["north"], "label": f"{len(arms)} cameras"},
+            "packageVersions": {}, "calibration": "uncalibrated", "signalTimingLabel": "Fixed cycle",
+            "decisionIntervalS": di, "lqfIntervalS": float(cfg["lqf_interval_s"]), "clipS": float(engine.clip_s),
+            "runs": {"ppo": "live", "roundRobin": "live", "lqf": "live"},
+            "processedS": {"ppo": 0, "roundRobin": 0, "lqf": 0}, "lqfBridgeCommit": None,
+            "governor": cfg.get("governor", "enabled"), "legalMask": cfg.get("legal_mask", "enabled"),
+            "untrainedInputs": cfg.get("untrained_inputs", "neutralize"),
+            "deviceStatus": "live", "failsafe": "n/a (no signal hardware)",
+        },
+        "cycle": {"order": ["west", "east", "south"], "greenS": di - y - ar, "yellowS": y, "allRedS": ar,
+                  "cycleS": 3 * di, "label": "Fixed cycle", "source": "live engine"},
+    }

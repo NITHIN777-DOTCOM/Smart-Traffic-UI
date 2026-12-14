@@ -23,6 +23,12 @@ const requested = import.meta.env.VITE_DATA_SOURCE
  */
 export const dataSourceKind: DataSourceKind = requested === 'static' || requested === 'mock' ? requested : 'api'
 
+/**
+ * Live UI: the Pi build (live backend) and its preview. Shows only what the model computes while
+ * running: no saved SUMO results, no "Why PPO?" panel, no simulated hardware page.
+ */
+export const liveUi = dataSourceKind === 'api' || import.meta.env.VITE_PREVIEW === '1'
+
 const sources = new Map<string, DataSource>()
 
 /** The data source behind one live node, created once and shared by every page. */
@@ -32,10 +38,10 @@ export function sourceFor(node: NodeDef): DataSource {
     if (dataSourceKind === 'mock') s = new MockDataSource(clock, node.id)
     else {
       if (!node.dataDir) throw new Error(`${node.id} has no data folder (planned node)`)
-      // The live source still reads the node's recorded reference material from its data folder.
+      // The live source reads everything from the running backend (no saved results).
       s =
         dataSourceKind === 'api'
-          ? new ApiDataSource(clock, node.apiBaseUrl, `${DATA_ROOT}${node.dataDir}`)
+          ? new ApiDataSource(clock, node.apiBaseUrl)
           : new StaticDataSource(clock, `${DATA_ROOT}${node.dataDir}`, node.id)
     }
     sources.set(node.id, s)

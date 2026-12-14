@@ -35,7 +35,7 @@ const ci = (v: Ci) => (v.lo !== null && v.hi !== null ? `95% CI ${v.lo}–${v.hi
 /** "SUMO results · <scenario>": the paper's Table 8 values for the chosen scenario. */
 export function ScenarioReference() {
   const { data: ev } = useEvidence()
-  const ref = ev?.simulation.scenarioReference
+  const ref = ev?.simulation?.scenarioReference
   if (!ref) return null
   return <Card refData={ref} />
 }

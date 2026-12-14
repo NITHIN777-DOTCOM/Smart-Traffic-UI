@@ -9,6 +9,7 @@
     POST /api/pause, /api/resume   hold / release the live loop (clip, model, signal timers); live state
     POST /api/reset                restart the model and the clips from 0:00 (fresh pipeline, same mode)
     GET  /api/live                 clip time, loop, paused, rates, errors (the LIVE readout, run_live checks)
+    GET  /api/info                 run description (model, cadence, cycle) from the live engine
     GET  /api/system               device, CPU, temperature, memory, model speed and a log (Live proof)
     GET  /api/live/evidence        { observed: ObservedMetrics, series } for this clip loop
     WS   /ws/decisions             hello, then Decision objects; clock / mode / series / loop / paused
@@ -31,7 +32,7 @@ from starlette.concurrency import run_in_threadpool
 
 from bridge_common import UI_ROOT
 from server.live import MODES, LiveEngine
-from server.system import _lan_ip, system_info
+from server.system import _lan_ip, run_info, system_info
 
 UI_BASE = "/Smart-Traffic-UI/"   # vite.config.ts BASE
 NO_DEVICE = "no signal hardware is connected: the signals exist only in the UI"
@@ -129,6 +130,10 @@ def create_app(engine: LiveEngine, *, dist: Path | None = UI_ROOT / "dist", vide
     @app.get("/api/live")
     def get_live() -> dict:
         return engine.live()
+
+    @app.get("/api/info")
+    def get_info() -> dict:
+        return run_info(engine)
 
     @app.get("/api/system")
     def get_system() -> dict:

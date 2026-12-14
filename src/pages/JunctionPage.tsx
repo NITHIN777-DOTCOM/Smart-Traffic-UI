@@ -7,7 +7,7 @@ import { FeedCard } from '../components/junction/FeedCard'
 import { RoadArm } from '../components/junction/RoadArm'
 import { TrafficDebug, TrafficLayer } from '../components/junction/TrafficLayer'
 import { TrafficEngine, type TrafficInputs } from '../components/junction/traffic'
-import { clock } from '../data'
+import { clock, liveUi } from '../data'
 import { useClock, useDecision, useEvidence, useMode, useNode } from '../data/hooks'
 import { ARM_LABEL, MODE_LABEL } from '../data/labels'
 import { ARMS, junctionStateAt } from '../data/signals'
@@ -153,7 +153,7 @@ export function JunctionPage() {
         </div>
       </div>
 
-      <ScenarioReference />
+      {!liveUi && <ScenarioReference />}
     </main>
   )
 }

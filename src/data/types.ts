@@ -405,7 +405,8 @@ export interface SeriesPoint {
 export interface Evidence {
   runInfo: RunInfo
   observed: ObservedMetrics
-  simulation: SimulationMetrics
+  /** Saved SUMO results: recorded replay only. The live backend sends none (everything shown is computed live). */
+  simulation: SimulationMetrics | null
   /** 5 s series per mode; a mode without a run has none. */
   series: Partial<Record<Mode, SeriesPoint[]>>
   cycle: RoundRobinCycle
