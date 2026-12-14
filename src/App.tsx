@@ -31,7 +31,7 @@ export function App() {
           <Route index element={<Navigate to="live" replace />} />
           <Route path="control" element={<ControlPage />} />
           <Route path="live" element={<JunctionPage />} />
-          <Route path="hardware" element={liveUi ? <Navigate to="../live" replace /> : <HardwarePage />} />
+          <Route path="hardware" element={<HardwarePage />} />
           <Route
             path="dashboard"
             element={

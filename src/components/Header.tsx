@@ -1,5 +1,4 @@
 import { Link, NavLink } from 'react-router-dom'
-import { liveUi } from '../data'
 import { useEvidence, useStatus } from '../data/hooks'
 import type { NodeDef } from '../data/nodes'
 import { Logo } from './Logo'
@@ -8,8 +7,7 @@ const NODE_VIEWS = [
   { to: 'control', label: 'Control' },
   { to: 'live', label: 'Live Junction' },
   { to: 'dashboard', label: 'Dashboard' },
-  // The hardware page simulates an ESP32 link; the live Pi build drives on-screen signals only.
-  ...(liveUi ? [] : [{ to: 'hardware', label: 'Hardware' }]),
+  { to: 'hardware', label: 'Hardware' },
 ]
 
 const pill = ({ isActive }: { isActive: boolean }) => `nav-pill${isActive ? ' active' : ''}`

@@ -93,7 +93,7 @@ export function LiveProof() {
   return (
     <section aria-labelledby="proof-h" className="evidence-section">
       <div className="section-head">
-        <h2 id="proof-h">Live proof</h2>
+        <h2 id="proof-h">Live results</h2>
         <p className="muted">
           {PREVIEW || dataSourceKind !== 'api' ? 'Preview with sample values. On the Pi these come from the running model.' : 'Read from the device every 2 s.'}
           {age !== null && <span className={stale ? ' proof-stale' : ''}> · updated {age === 0 ? 'just now' : `${age} s ago`}</span>}
