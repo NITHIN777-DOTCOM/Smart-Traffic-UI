@@ -412,3 +412,34 @@ def test_pause_freezes_the_loop_and_resume_continues(live):
     times = [r["t_s"] for r in engine.loop_rows() if r["decision_point"]]
     assert all(abs((b - a) - 30.0) < 0.5 for a, b in zip(times, times[1:])), times
     assert client.post("/api/resume").json()["paused"] is False  # idempotent
+
+
+def test_reset_restarts_the_model_from_zero(live):
+    client, engine = live
+    assert wait_for(lambda: engine.live()["clipT"] > 40 and engine.live()["decisions"] >= 2)
+    loop_before = engine.live()["loop"]
+    with client.websocket_connect("/ws/decisions") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        r = client.post("/api/reset")
+        assert r.status_code == 200 and r.json()["state"] == "running"
+        for _ in range(5000):
+            if ws.receive_json().get("type") == "reset":
+                break
+        else:
+            pytest.fail("no reset message")
+    after = engine.live()
+    assert after["loop"] > loop_before and after["clipT"] < 30
+    assert after["mode"] == "ppo" and after["errors"] == 0
+    assert engine.history[0]["source"] == "restarted from the UI"
+    assert all(r["session_s"] < 30 for r in engine.session_rows())
+    assert wait_for(lambda: engine.live()["decisions"] >= 1)
+
+
+def test_reset_while_paused(live):
+    client, engine = live
+    assert wait_for(lambda: engine.live()["clipT"] > 10)
+    assert client.post("/api/pause").json()["paused"] is True
+    r = client.post("/api/reset")
+    assert r.status_code == 200
+    live_state = r.json()
+    assert live_state["paused"] is False and live_state["clipT"] < 30

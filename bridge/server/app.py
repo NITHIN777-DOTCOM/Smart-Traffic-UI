@@ -7,6 +7,7 @@
     GET  /api/mode/history         ModeChange[] (newest first)
     GET  /api/metrics?range=clip|session   Metrics
     POST /api/pause, /api/resume   hold / release the live loop (clip, model, signal timers); live state
+    POST /api/reset                restart the model and the clips from 0:00 (fresh pipeline, same mode)
     GET  /api/live                 clip time, loop, paused, rates, errors (the LIVE readout, run_live checks)
     GET  /api/system               device, CPU, temperature, memory, model speed and a log (Live proof)
     GET  /api/live/evidence        { observed: ObservedMetrics, series } for this clip loop
@@ -113,6 +114,15 @@ def create_app(engine: LiveEngine, *, dist: Path | None = UI_ROOT / "dist", vide
     async def resume() -> dict:
         try:
             return await run_in_threadpool(engine.resume)
+        except TimeoutError as exc:
+            raise HTTPException(504, str(exc)) from exc
+
+    @app.post("/api/reset")
+    async def reset() -> dict:
+        try:
+            return await run_in_threadpool(engine.reset)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
         except TimeoutError as exc:
             raise HTTPException(504, str(exc)) from exc
 

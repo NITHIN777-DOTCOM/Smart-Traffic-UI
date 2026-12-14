@@ -601,3 +601,28 @@
   font-size: 13px;
   color: var(--muted);
 }
+
+.reset-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+}
+.reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.reset-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.reset-error {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 6px;
+  white-space: nowrap;
+  font-size: 13px;
+}

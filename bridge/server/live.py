@@ -102,6 +102,9 @@ class LiveEngine:
         self.paused = False
         self._pause_ack = threading.Event()
         self._resume = threading.Event()
+        # Reset handshake: the web side sets `reset_requested`, waits on `_reset_done`.
+        self.reset_requested = False
+        self._reset_done = threading.Event()
 
     # ---- thread ------------------------------------------------------------------------------
     def start(self) -> None:
@@ -116,26 +119,36 @@ class LiveEngine:
 
     def _run(self) -> None:
         trace = None
+        pipe = None
         try:
-            pipe = self.make_pipeline()
-            if getattr(pipe, "ckpt_info", None):
-                import reward_label
-                label = pipe.ckpt_info["label"]
-                self.model_info = {"rewardLabel": label, "provisional": not reward_label.is_aligned(label),
-                                   "modelFile": Path(pipe.ckpt_info["path"]).name}
-            with self.lock:
-                self.available = {m: m in pipe.controllers for m in MODES}
-                if self.mode not in pipe.controllers:
-                    self.mode = pipe.controllers[0]
-            pipe.set_mode(self.mode)
-            pipe.pending_mode = None
-            pipe.mode = self.mode
             if self.out_dir is not None:
                 self.out_dir.mkdir(parents=True, exist_ok=True)
                 trace = (self.out_dir / "trace.jsonl").open("w", encoding="utf-8", newline="\n")
-            pipe.open()
-            pipe.start_episode(f"live-loop-{self.loop_index}")
-            self._loop(pipe, trace)
+            while True:
+                pipe = self.make_pipeline()
+                if getattr(pipe, "ckpt_info", None):
+                    import reward_label
+                    label = pipe.ckpt_info["label"]
+                    self.model_info = {"rewardLabel": label, "provisional": not reward_label.is_aligned(label),
+                                       "modelFile": Path(pipe.ckpt_info["path"]).name}
+                with self.lock:
+                    self.available = {m: m in pipe.controllers for m in MODES}
+                    if self.mode not in pipe.controllers:
+                        self.mode = pipe.controllers[0]
+                pipe.set_mode(self.mode)
+                pipe.pending_mode = None
+                pipe.mode = self.mode
+                pipe.open()
+                pipe.start_episode(f"live-loop-{self.loop_index}")
+                if self._loop(pipe, trace) != "reset":
+                    break
+                # Reset from the UI: a fresh pipeline (model, tracker, governor, clips at 0:00).
+                try:
+                    pipe.close()
+                except Exception:
+                    pass
+                pipe = None
+                self._clear_session()
         except Exception as exc:  # the server stays up and reports it
             with self.lock:
                 self.state = "error"
@@ -147,7 +160,8 @@ class LiveEngine:
             if trace:
                 trace.close()
             try:
-                pipe.close()  # noqa: F821 (unbound if make_pipeline failed)
+                if pipe is not None:
+                    pipe.close()
             except Exception:
                 pass
             if self.state != "error":
@@ -160,6 +174,8 @@ class LiveEngine:
         first = True
         consecutive_errors = 0
         while not self.stop_event.is_set():
+            if self.reset_requested:
+                return "reset"
             t0 = time.perf_counter()
             loop_wall = (time.monotonic() - wall0) * self.speed   # where the clip should be now
             if pipe.prev_clock is not None:
@@ -182,6 +198,8 @@ class LiveEngine:
                 wall0 += self._hold()        # the paused time does not count as clip time
                 if self.stop_event.is_set():
                     break
+                if self.reset_requested:
+                    return "reset"
             self._apply_switch_request(pipe)
             try:
                 row = pipe.step(packets, t0)
@@ -212,7 +230,7 @@ class LiveEngine:
             clip_t = self.clip_t
         self._emit({"type": "paused", "paused": True, "clipT": clip_t})
         self._pause_ack.set()
-        while self.pause_requested and not self.stop_event.is_set():
+        while self.pause_requested and not self.reset_requested and not self.stop_event.is_set():
             self._resume.wait(0.5)
         self._resume.clear()
         with self.lock:
@@ -287,6 +305,7 @@ class LiveEngine:
             if self.state == "starting":
                 self.state = "running"
                 msgs.append({"type": "status", "state": "running"})
+                self._reset_done.set()
         self.ready.set()
         for m in msgs:
             self._emit(m)
@@ -376,6 +395,44 @@ class LiveEngine:
         if not self._pause_ack.wait(timeout):
             raise TimeoutError(f"the live loop did not resume within {timeout:.0f} s")
         return self.live()
+
+    def reset(self, timeout: float = 120.0) -> dict:
+        """Blocking: restart the model and the clips from 0:00 (same mode); returns once it runs again."""
+        with self.lock:
+            if self.state not in ("starting", "running"):
+                raise RuntimeError(f"the live loop is {self.state}")
+            if self.switch_to is not None:
+                raise RuntimeError("a mode switch is in progress: try again in a few seconds")
+            self._reset_done.clear()
+            self.reset_requested = True
+        self._resume.set()                    # a paused loop wakes up and resets
+        if not self._reset_done.wait(timeout):
+            raise TimeoutError(f"the live loop did not restart within {timeout:.0f} s")
+        return self.live()
+
+    def _clear_session(self) -> None:
+        with self.lock:
+            self.loop_index += 1
+            self.clip_t = 0.0
+            self.session_s = 0.0
+            self.rows = []
+            self.loop_start = 0
+            self.timeline = LiveTimeline(float(self.cfg["yellow_s"]), float(self.cfg["all_red_s"]))
+            self.series = {m: [] for m in MODES}
+            self._bin = None
+            self.decisions_total = 0
+            self.decision_wall = []
+            self.steps = 0
+            self.dropped_frames = 0
+            self.latencies = []
+            self.pause_requested = False
+            self.paused = False
+            self.state = "starting"
+            self.started_at = now_iso()
+            self.history.insert(0, {"at": self.started_at, "to": self.mode, "source": "restarted from the UI"})
+            self.reset_requested = False
+        self._resume.clear()
+        self._emit({"type": "reset", "clipS": self.clip_s})
 
     def _live_locked(self) -> dict:
         recent = [t for t in self.decision_wall if t >= time.time() - 120]

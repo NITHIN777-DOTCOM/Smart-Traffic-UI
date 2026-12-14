@@ -102,6 +102,7 @@ type Push =
   | { type: 'series'; mode: Mode; point: SeriesPoint }
   | { type: 'status'; state: string; error?: string }
   | { type: 'paused'; paused: boolean; clipT: number }
+  | { type: 'reset'; clipS: number }
 
 interface StaticEvidence {
   runInfo: RunInfo
@@ -262,6 +263,10 @@ export class ApiDataSource implements DataSource {
         break
       case 'loop':
         this.resetLoop(m.loop)
+        break
+      case 'reset':
+        // The model was restarted from 0:00 (Reset button, any viewer): start the page fresh.
+        window.location.reload()
         break
       case 'series':
         if (isMode(m.mode) && isSeriesPoint(m.point)) {

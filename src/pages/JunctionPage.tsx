@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ClockControls, ClockScrub } from '../components/ClockControls'
+import { ResetButton } from '../components/ResetButton'
 import { ScenarioReference } from '../components/ScenarioReference'
 import { DecisionCard } from '../components/junction/DecisionCard'
 import { FeedCard } from '../components/junction/FeedCard'
@@ -100,13 +101,14 @@ export function JunctionPage() {
         <div className="page-title">
           <h1>Live Junction</h1>
           <p>
-            {node.id} · {node.name} · each arm shows its camera feed, its signal and its traffic
+            {node.id} · {node.name}
           </p>
         </div>
         <div className="junction-controls">
           <span className="pill pill-accent mode-pill">
             {mode ? `${MODE_LABEL[mode]} mode` : 'Loading…'}
           </span>
+          <ResetButton />
           <ClockControls />
         </div>
       </div>
