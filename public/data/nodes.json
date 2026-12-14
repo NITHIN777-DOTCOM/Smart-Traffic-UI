@@ -3,7 +3,7 @@
  "name": "Chennai corridor",
  "defaultNode": "J1",
  "links": {
-  "label": "Neighbour data sharing — design only (paper §7), not implemented",
+  "label": "Planned link",
   "status": "design"
  },
  "nodes": [

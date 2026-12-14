@@ -261,6 +261,15 @@ def test_endpoint_shapes(live):
         assert set(p) == {"t", "queue", "queueNormalised", "vehicles"}
     assert client.post("/api/mode", json={"mode": "fixed"}).status_code == 400
 
+    sysinfo = client.get("/api/system").json()
+    assert set(sysinfo) == {"device", "cpu", "tempC", "mem", "torch", "live", "latencies", "log"}
+    assert sysinfo["device"]["arch"] and sysinfo["device"]["cores"] >= 1
+    assert sysinfo["live"]["state"] == "running" and sysinfo["live"]["decisions"] >= 3
+    assert len(sysinfo["latencies"]) <= 40
+    kinds = {line["kind"] for line in sysinfo["log"]}
+    assert "decision" in kinds and "perception" in kinds
+    assert all(isinstance(line["t"], (int, float)) and line["text"] for line in sysinfo["log"])
+
 
 def test_ws_messages_match_types_and_cadence(live):
     client, engine = live

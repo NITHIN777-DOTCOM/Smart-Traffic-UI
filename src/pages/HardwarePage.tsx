@@ -102,10 +102,7 @@ export function HardwarePage() {
             <h1>Hardware</h1>
             <span className="pill sim-badge">Simulated hardware</span>
           </div>
-          <p>
-            {node.id} · what the Raspberry Pi and the ESP32 would do while replaying this run, using the message
-            format, acknowledgements, timeouts and fail-safe rules from the PPO repo&apos;s edge runner and firmware.
-          </p>
+          <p>{node.id} · how the Raspberry Pi drives the signals</p>
         </div>
         <ClockControls />
       </div>
@@ -120,11 +117,7 @@ export function HardwarePage() {
             <Controls snap={view.snap} sim={sim} available={available} />
           </div>
           <MessageLog entries={view.log} />
-          <p className="muted hw-foot">
-            Triggers change only this page&apos;s simulation, never the recorded data or the mode chosen on the
-            Control page, and reset when the page reloads. Behaviour marked <span className="proposed-tag">proposed</span>{' '}
-            is not defined in the PPO repo. The full contract is in docs/HARDWARE_API.md.
-          </p>
+          <p className="muted hw-foot">Buttons here test this page only. They reset when the page reloads.</p>
         </>
       )}
     </main>

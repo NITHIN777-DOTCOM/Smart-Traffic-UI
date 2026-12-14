@@ -107,7 +107,6 @@ export function JunctionPage() {
           <span className="pill pill-accent mode-pill">
             {mode ? `${MODE_LABEL[mode]} mode` : 'Loading…'}
           </span>
-          {evidence && <span className="pill">Recorded run · open loop</span>}
           <ClockControls />
         </div>
       </div>

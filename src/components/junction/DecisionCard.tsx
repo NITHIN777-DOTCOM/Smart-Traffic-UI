@@ -66,9 +66,6 @@ export function DecisionCard({ decision, state, mode, note }: Props) {
           </li>
         ))}
       </ul>
-      <p className="muted keep-left">
-        Traffic keeps left: cars enter on the left lane of each arm and stop at the white line.
-      </p>
     </section>
   )
 }

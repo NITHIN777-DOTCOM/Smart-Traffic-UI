@@ -57,7 +57,6 @@ export function FeedCard({ arm, state, clock, duration, vehicles }: Props) {
       <div className="feed-head">
         <div className="feed-title">
           <h2>{ARM_LABEL[arm]} arm</h2>
-          <span className="muted">{file}</span>
         </div>
         <span className={`sig-chip sig-${state.signal}`}>{signalChip(state)}</span>
       </div>

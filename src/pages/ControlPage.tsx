@@ -19,17 +19,9 @@ const HEADING: Record<Mode, string> = {
 
 /** What the selected mode is doing, worded from the recorded data when there is some. */
 function currentText(mode: Mode, ev: Evidence | null | undefined): string {
-  const info = ev?.runInfo
-  if (info) {
-    if (mode === 'ppo')
-      return `Replaying the PPO model's decisions on the Chennai footage (${info.modelFile}, a decision every ${info.decisionIntervalS} s). Open loop: the footage does not react to the signals.`
-    if (mode === 'lqf')
-      return `Replaying Longest Queue First on the same footage: every ${info.lqfIntervalS} s the arm with the longest queue estimate gets green. No model and no governor. Open loop: the footage does not react to the signals.`
-    return `Replaying the assumed round-robin cycle ${cycleText(roundRobinCycle(ev))}. ${info.signalTimingLabel}.`
-  }
-  if (mode === 'ppo') return 'The model picks the next green phase from the live camera feeds; its duration request is logged.'
-  if (mode === 'lqf') return 'Every check, the arm with the longest queue gets green: the rule an officer applies by eye.'
-  return 'Signals rotate through each arm on a fixed cycle. No camera input is used.'
+  if (mode === 'ppo') return `The model picks the next green every ${ev?.runInfo.decisionIntervalS ?? 30} s from the camera feeds.`
+  if (mode === 'lqf') return `Every ${ev?.runInfo.lqfIntervalS ?? 30} s the road with the longest queue gets green.`
+  return `Fixed cycle: ${cycleText(roundRobinCycle(ev))}.`
 }
 
 export function ControlPage() {
@@ -52,26 +44,19 @@ export function ControlPage() {
         <h1>System Control</h1>
         <p>
           {replay
-            ? `${node.id} · ${node.name}. Choose which recorded run the Live Junction and the dashboard replay. No device is connected.`
+            ? `${node.id} · ${node.name}`
             : 'Choose how the Raspberry Pi drives the junction signals.'}
         </p>
       </div>
 
       <section aria-label="Control mode" className="card mode-card">
         <div className="mode-text">
-          <span className="eyebrow">Current mode</span>
           <span className="mode-heading">{mode ? HEADING[mode] : 'Loading…'}</span>
           <span className="mode-desc">
             {pending
               ? `Switching to ${MODE_LABEL[pending]}… waiting for the current yellow and all-red clearance to finish.`
               : mode && currentText(mode, evidence)}
           </span>
-          {!pending && mode === 'ppo' && evidence?.runInfo.cadenceNote && (
-            <span className="muted mode-note">{evidence.runInfo.cadenceNote}</span>
-          )}
-          {!pending && mode === 'lqf' && evidence?.observed.lqf && (
-            <span className="muted mode-note">{evidence.observed.lqf.caveat}</span>
-          )}
           {error && <span className="error-text">Switch failed: {error}</span>}
         </div>
         <ModeSelector
@@ -88,31 +73,22 @@ export function ControlPage() {
           active={mode === 'ppo'}
           title="PPO model"
           subtitle="Adaptive"
-          body="YOLO detects vehicles on each arm, the PPO policy chooses the phase; its duration request is logged, and the safety governor checks every decision."
-          note={evidence?.runInfo.cadenceNote ?? undefined}
+          body="Detects vehicles on each road and picks the next green. A safety check reviews every decision."
         />
         <ModeCard
           active={mode === 'lqf'}
           title="Longest Queue First"
           subtitle="Rule of thumb"
-          body={`${text.lqf.line[0].toUpperCase()}${text.lqf.line.slice(1)}, read from the same camera state the model sees. No model and no governor: the rule a traffic officer applies by eye.`}
-          note={evidence?.observed.lqf?.caveat}
+          body="The road with the longest queue gets green. No model."
         />
         <ModeCard
           active={mode === 'round_robin'}
           title="Round robin"
           subtitle="Fixed cycle"
           body={`${cycleText(cycle)}. No camera input is used.`}
-          note={replay ? evidence.runInfo.signalTimingLabel : undefined}
-          assumed
         />
       </div>
 
-      {placeholder && (
-        <p className="muted placeholder-note">
-          Device status: placeholder — no Raspberry Pi or ESP32 is connected while recorded runs are replayed.
-        </p>
-      )}
       <section aria-label="Device status" className={`status-grid${placeholder ? ' placeholder' : ''}`}>
         <div className="tile">
           <span className="eyebrow">Raspberry Pi</span>

@@ -154,7 +154,6 @@ function ArmLegend({ prefix }: { prefix: string }) {
           {ARM_LABEL[a]}
         </li>
       ))}
-      <li className="muted">bars = mean per bin · right: mean from 0:00 up to now</li>
     </ul>
   )
 }

@@ -8,6 +8,7 @@
     GET  /api/metrics?range=clip|session   Metrics
     POST /api/pause, /api/resume   hold / release the live loop (clip, model, signal timers); live state
     GET  /api/live                 clip time, loop, paused, rates, errors (the LIVE readout, run_live checks)
+    GET  /api/system               device, CPU, temperature, memory, model speed and a log (Live proof)
     GET  /api/live/evidence        { observed: ObservedMetrics, series } for this clip loop
     WS   /ws/decisions             hello, then Decision objects; clock / mode / series / loop / paused
                                    messages carry a `type` field (a Decision never has one)
@@ -29,6 +30,7 @@ from starlette.concurrency import run_in_threadpool
 
 from bridge_common import UI_ROOT
 from server.live import MODES, LiveEngine
+from server.system import _lan_ip, system_info
 
 UI_BASE = "/Smart-Traffic-UI/"   # vite.config.ts BASE
 NO_DEVICE = "no signal hardware is connected: the signals exist only in the UI"
@@ -79,7 +81,7 @@ def create_app(engine: LiveEngine, *, dist: Path | None = UI_ROOT / "dist", vide
         last = next((h for h in history if h.get("from")), None)
         status = {
             "piOnline": live["state"] in ("starting", "running"),
-            "ip": "this laptop (live replay, no Pi)",
+            "ip": _lan_ip() or "IP unknown",
             "esp32": False,
             "cameras": len(engine.cfg["source_videos"]),
             "camerasLabel": f"{len(engine.cfg['source_videos'])} cameras + 1 empty input (T-junction)",
@@ -117,6 +119,10 @@ def create_app(engine: LiveEngine, *, dist: Path | None = UI_ROOT / "dist", vide
     @app.get("/api/live")
     def get_live() -> dict:
         return engine.live()
+
+    @app.get("/api/system")
+    def get_system() -> dict:
+        return system_info(engine)
 
     @app.get("/api/live/evidence")
     def get_live_evidence() -> dict:

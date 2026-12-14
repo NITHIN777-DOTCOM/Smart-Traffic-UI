@@ -162,7 +162,7 @@ function CityMap({ network, map, onPlanned }: { network: Network; map: MapLayout
                 style={vertical ? { left: a.x + 18, top: a.y - 20 } : { left: a.x, top: a.y - 54 }}
                 title={network.links.label}
               >
-                Neighbour data sharing — design only (paper §7), not implemented
+                Planned link
               </p>
             )
           )

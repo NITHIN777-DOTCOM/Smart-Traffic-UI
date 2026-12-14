@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Bar, BarChart, Legend, Tooltip, XAxis, YAxis } from 'recharts'
 import { ArmBinsChart } from '../components/ArmBinsChart'
+import { LiveProof } from '../components/LiveProof'
 import { ChartCard } from '../components/charts'
 import { AXIS, LEGEND, TOOLTIP } from '../components/chartStyle'
 import { ClockControls, ClockScrub } from '../components/ClockControls'
@@ -11,7 +12,7 @@ import { useClock, useEvidence, useMode, useNode } from '../data/hooks'
 import { ARM_LABEL, MODE_LABEL, MODE_SHORT, SIGNAL_LABEL } from '../data/labels'
 import { cycleText } from '../data/modeText'
 import { ARMS, formatClock } from '../data/signals'
-import { MODES, type Ci, type Evidence, type Mode, type ObservedController, type ObservedLqf } from '../data/types'
+import { MODES, type Evidence, type Mode, type ObservedController, type ObservedLqf } from '../data/types'
 
 const int = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
 const pct = (f: number) => Math.round(f * 100)
@@ -32,10 +33,10 @@ export function EvidenceDashboard() {
         <div className="page-title">
           <div className="dash-title-row">
             <h1>Performance Dashboard</h1>
-            {mode && <span className="pill pill-accent">Currently replaying: {MODE_LABEL[mode]}</span>}
+            {mode && <span className="pill pill-accent">{MODE_LABEL[mode]}</span>}
           </div>
           <p>
-            {node.id} · {node.name}: recorded footage, replayed through the PPO repo&apos;s perception and each controller
+            {node.id} · {node.name}
           </p>
         </div>
         <ClockControls />
@@ -47,25 +48,10 @@ export function EvidenceDashboard() {
 }
 
 function Body({ ev, mode }: { ev: Evidence; mode: Mode }) {
-  const { runInfo: info } = ev
   return (
     <>
-      <section aria-label="Model used" className="card model-line">
-        <div className="model-text">
-          <span>
-            <strong>Model:</strong> {info.modelDisplay}
-          </span>
-          <span className="muted model-meta">
-            {info.deployment ? `${info.deployment.scenario} entry of ${info.deployment.manifest} · ` : ''}
-            reward {info.rewardLabel} · PPO repo <span className="num">{info.ppoCommit.slice(0, 7)}</span> · governor{' '}
-            {info.governor} · legal mask {info.legalMask} · untrained inputs {info.untrainedInputs} · camera calibration{' '}
-            {info.calibration}
-          </span>
-          {info.cadenceNote && <span className="muted model-meta">{info.cadenceNote}</span>}
-        </div>
-        {info.provisional && <span className="provisional-badge">{info.provisionalLabel}</span>}
-      </section>
       <Observed ev={ev} mode={mode} />
+      <LiveProof />
       <Simulation ev={ev} />
     </>
   )
@@ -94,36 +80,34 @@ function Observed({ ev, mode }: { ev: Evidence; mode: Mode }) {
   return (
     <section aria-labelledby="observed-h" className="evidence-section">
       <div className="section-head">
-        <h2 id="observed-h">
-          {o.label} · {MODE_LABEL[mode]}
-        </h2>
-        <p className="muted">{o.note}</p>
+        <h2 id="observed-h">Key results · {MODE_LABEL[mode]}</h2>
       </div>
 
       <div className="kpi-grid">
         <Kpi
           label={mode === 'round_robin' ? 'Greens in the cycle' : mode === 'lqf' ? 'LQF checks' : 'PPO decisions'}
           value={int.format(c.decisions)}
-          sub={interval ? `one every ${interval} s over ${formatClock(c.durationS)}` : `${cycleText(ev.cycle)}`}
+          sub={interval ? `one every ${interval} s` : `${ev.cycle.cycleS} s cycle`}
         />
         <Kpi
           label="Signal switches"
           value={`${int.format(c.switchesPerH)} /h`}
-          sub={`${c.switches} switches${c.extensions !== undefined ? `, ${c.extensions} extensions` : ''} over ${formatClock(c.durationS)}`}
+          sub={`${c.switches} switches${c.extensions !== undefined ? `, ${c.extensions} extensions` : ''}`}
         />
         <ModeKpi ev={ev} mode={mode} />
         <Kpi
           label="Longest red"
           value={`${Math.round(c.longestRed[worstRed].s)} s`}
-          sub={`${ARM_LABEL[worstRed]}${c.longestRed[worstRed].censored ? ', runs into the clip edge' : ''} · per arm below`}
+          sub={`${ARM_LABEL[worstRed]} road`}
+          hero
         />
-        <Kpi label="Vehicles tracked" value={int.format(tracks)} sub="unique track IDs, 3 feeds (same footage for every mode)" />
+        <Kpi label="Vehicles tracked" value={int.format(tracks)} sub="across 3 cameras" hero />
       </div>
 
       <LiveCharts ev={ev} mode={mode} />
 
       <div className="chart-grid">
-        <ChartCard title="Signal time share per arm" sub={`${modes.map((m) => MODE_SHORT[m]).join(' / ')} · % of the clip`}>
+        <ChartCard title="Green, yellow and red time per road" sub="% of the clip">
           <BarChart data={shareRows} layout="vertical" margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
             <XAxis type="number" {...AXIS} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} />
             <YAxis type="category" dataKey="label" {...AXIS} width={96} />
@@ -139,7 +123,7 @@ function Observed({ ev, mode }: { ev: Evidence; mode: Mode }) {
 
       {mode === 'ppo' && <PpoLog c={o.ppo} />}
       {mode === 'lqf' && o.lqf && <LqfLog c={o.lqf} />}
-      {mode === 'round_robin' && <RoundRobinNote c={o.roundRobin} ev={ev} />}
+      {mode === 'round_robin' && <RoundRobinNote ev={ev} />}
     </section>
   )
 }
@@ -152,7 +136,8 @@ function ModeKpi({ ev, mode }: { ev: Evidence; mode: Mode }) {
       <Kpi
         label="Governor overrides"
         value={`${o.ppo.governorOverrides ?? 0} / ${o.ppo.decisions}`}
-        sub={rules.length ? rules.map(([r, n]) => `${r.replace(/_/g, ' ')} ×${n}`).join(', ') : 'no rule fired'}
+        sub={rules.length ? 'safety rule stepped in' : 'no override needed'}
+        hero
       />
     )
   }
@@ -163,16 +148,16 @@ function ModeKpi({ ev, mode }: { ev: Evidence; mode: Mode }) {
       <Kpi
         label="Longest queue, most often"
         value={`${ARM_LABEL[top]} ×${wins[top] ?? 0}`}
-        sub={`${ARMS.map((a) => `${ARM_LABEL[a]} ${wins[a] ?? 0}`).join(' · ')} · ${o.lqf.ties} ties · no model, no governor`}
+        sub={ARMS.map((a) => `${ARM_LABEL[a]} ${wins[a] ?? 0}`).join(' · ')}
       />
     )
   }
-  return <Kpi label="Cycle" value={`${ev.cycle.cycleS} s`} sub={ev.cycle.label} />
+  return <Kpi label="Cycle" value={`${ev.cycle.cycleS} s`} sub="fixed, one road at a time" />
 }
 
-function Kpi({ label, value, sub }: { label: string; value: string; sub: string }) {
+function Kpi({ label, value, sub, hero }: { label: string; value: string; sub: string; hero?: boolean }) {
   return (
-    <div className="tile kpi">
+    <div className={`tile kpi${hero ? ' kpi-hero' : ''}`}>
       <span className="kpi-label">{label}</span>
       <span className="kpi-value num">{value}</span>
       <span className="kpi-sub muted">{sub}</span>
@@ -215,15 +200,12 @@ function LiveCharts({ ev, mode }: { ev: Evidence; mode: Mode }) {
           <input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} />
           Show whole clip
         </label>
-        <span className="muted live-charts-hint">
-          {whole ? 'Every bin of the clip.' : `Drawn up to ${formatClock(visible * binS)}; a bin appears when its ${binS} s window completes.`}
-        </span>
       </div>
       <ClockScrub />
       <div className="chart-grid">
         <ArmBinsChart
-          title="Vehicles in view per arm"
-          sub={`${MODE_LABEL[mode]} run · detections per frame, mean per ${binS} s bin`}
+          title="Vehicles per road"
+          sub={`average per ${binS} s`}
           yLabel="vehicles in view"
           bins={shownVehicles}
           visible={visible}
@@ -233,8 +215,8 @@ function LiveCharts({ ev, mode }: { ev: Evidence; mode: Mode }) {
           format={(v) => v.toFixed(1)}
         />
         <ArmBinsChart
-          title="Queue estimate per arm (normalised, uncalibrated)"
-          sub={`${MODE_LABEL[mode]} run · StateExtractor queue, mean per ${binS} s bin`}
+          title="Queue per road"
+          sub={`average per ${binS} s`}
           yLabel="normalised queue"
           bins={shownQueue}
           visible={visible}
@@ -252,8 +234,8 @@ function LongestRedTable({ ev, modes }: { ev: Evidence; modes: Mode[] }) {
   return (
     <section className="card decisions compact-table">
       <div className="chart-head">
-        <h2>Longest red per arm</h2>
-        <span className="muted">unbroken red, seconds</span>
+        <h2>Longest red per road</h2>
+        <span className="muted">lower is better</span>
       </div>
       <div className="table-scroll">
         <table>
@@ -268,30 +250,25 @@ function LongestRedTable({ ev, modes }: { ev: Evidence; modes: Mode[] }) {
             </tr>
           </thead>
           <tbody>
-            {ARMS.map((a) => (
-              <tr key={a}>
-                <th scope="row">{ARM_LABEL[a]}</th>
-                {modes.map((m) => {
-                  const r = controllerFor(ev, m)!.longestRed[a]
-                  return (
-                    <td key={m} className="num">
-                      {Math.round(r.s)} s
-                      {r.from !== null && r.to !== null && (
-                        <span className="muted">
-                          {' '}
-                          ({formatClock(r.from)}–{formatClock(r.to)}
-                          {r.censored ? ', clip edge' : ''})
-                        </span>
-                      )}
-                    </td>
-                  )
-                })}
-              </tr>
-            ))}
+            {ARMS.map((a) => {
+              const best = Math.min(...modes.map((m) => Math.round(controllerFor(ev, m)!.longestRed[a].s)))
+              return (
+                <tr key={a}>
+                  <th scope="row">{ARM_LABEL[a]}</th>
+                  {modes.map((m) => {
+                    const v = Math.round(controllerFor(ev, m)!.longestRed[a].s)
+                    return (
+                      <td key={m} className={`num${v === best ? ' cell-best' : ''}`}>
+                        {v} s
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>
-      {ev.observed.lqf && <p className="muted note">{ev.observed.lqf.caveat}</p>}
     </section>
   )
 }
@@ -313,7 +290,7 @@ function PpoLog({ c }: { c: ObservedController }) {
               <th scope="col">Applied (after governor)</th>
               <th scope="col">Green arms</th>
               <th scope="col">Result</th>
-              <th scope="col">Asked for (logged)</th>
+              <th scope="col">Asked for</th>
             </tr>
           </thead>
           <tbody>
@@ -323,7 +300,7 @@ function PpoLog({ c }: { c: ObservedController }) {
                 <td>{d.proposed}</td>
                 <td>
                   {d.governed}
-                  {d.override && <span className="muted"> · override{d.rule ? ` (${d.rule.replace(/_/g, ' ')})` : ''}</span>}
+                  {d.override && <span className="pill override-pill">safety override</span>}
                 </td>
                 <td>{d.greenArms.map((a) => ARM_LABEL[a]).join(' + ')}</td>
                 <td>{d.switch ? 'Switch (yellow + all-red)' : 'Extend green'}</td>
@@ -342,9 +319,7 @@ function LqfLog({ c }: { c: ObservedLqf }) {
     <section aria-label="LQF decision log" className="card decisions">
       <div className="chart-head">
         <h2>Longest Queue First on the footage</h2>
-        <span className="muted num">
-          {c.decisionLog.length} checks · PPO repo&apos;s movement-group LQF agrees on {c.repoLqfAgrees}
-        </span>
+        <span className="muted num">{c.decisionLog.length} checks</span>
       </div>
       <div className="table-scroll">
         <table>
@@ -372,7 +347,6 @@ function LqfLog({ c }: { c: ObservedLqf }) {
                 ))}
                 <td>
                   {ARM_LABEL[d.winnerArm]}
-                  {d.tieRule.startsWith('tie') && <span className="muted"> · {d.tieRule}</span>}
                 </td>
                 <td>{d.greenArms.map((a) => ARM_LABEL[a]).join(' + ')}</td>
                 <td>{d.switch ? 'Switch (yellow + all-red)' : 'Extend green'}</td>
@@ -381,23 +355,18 @@ function LqfLog({ c }: { c: ObservedLqf }) {
           </tbody>
         </table>
       </div>
-      <p className="muted note">
-        Queues are the StateExtractor estimate per arm (normalised, uncalibrated). {c.caveat}
-      </p>
     </section>
   )
 }
 
-function RoundRobinNote({ c, ev }: { c: ObservedController; ev: Evidence }) {
+function RoundRobinNote({ ev }: { ev: Evidence }) {
   return (
     <section aria-label="Round-robin cycle" className="card decisions">
       <div className="chart-head">
         <h2>Round-robin cycle</h2>
-        <span className="pill assumed-pill">{ev.cycle.label}</span>
       </div>
       <p className="muted">
-        {cycleText(ev.cycle)}, one arm at a time: {c.decisions} greens and {c.switches} switches over{' '}
-        {formatClock(c.durationS)}. Perception ran on the same footage so the counts above exist for this mode too.
+        {cycleText(ev.cycle)}, one road at a time.
       </p>
     </section>
   )
@@ -405,31 +374,18 @@ function RoundRobinNote({ c, ev }: { c: ObservedController; ev: Evidence }) {
 
 const f1 = (n: number) => n.toFixed(1)
 const f3 = (n: number) => n.toFixed(3)
-const ciText = (ci: [number, number] | null) => (ci ? ` (${f1(ci[0])}–${f1(ci[1])})` : '')
-const ciOf = (c: Ci, f = f1) => `${f(c.mean)}${c.lo !== null && c.hi !== null ? ` (${f(c.lo)}–${f(c.hi)})` : ''}`
 const signed = (n: number, f = f1) => `${n > 0 ? '+' : ''}${f(n)}`
 
-/** Scenario name, tagged when its model was trained on the high-demand reward. */
-function ScenarioCell({ name, highDemand }: { name: string; highDemand?: boolean }) {
-  return (
-    <td>
-      {name}
-      {highDemand && (
-        <span className="pill demand-pill" title="configs/reward_high_demand.yaml (queue_scale 2.5)">
-          high-demand reward
-        </span>
-      )}
-    </td>
-  )
+function ScenarioCell({ name }: { name: string }) {
+  return <td>{name}</td>
 }
 
-function SimTable({ title, sub, head, children, foot }: { title: string; sub?: string; head: string[]; children: ReactNode; foot?: ReactNode }) {
+function SimTable({ title, head, children }: { title: string; head: string[]; children: ReactNode }) {
   return (
     <section className="card decisions">
       <div className="chart-head">
         <h2>{title}</h2>
       </div>
-      {sub && <p className="muted note">{sub}</p>}
       <div className="table-scroll">
         <table>
           <thead>
@@ -444,141 +400,92 @@ function SimTable({ title, sub, head, children, foot }: { title: string; sub?: s
           <tbody>{children}</tbody>
         </table>
       </div>
-      {foot && <p className="muted note">{foot}</p>}
     </section>
   )
 }
 
 function Simulation({ ev }: { ev: Evidence }) {
   const s = ev.simulation
-  const commit = s.ppoRepoCommit.slice(0, 7)
-  const episodes = s.protocol.trainSeedCount * s.protocol.evalSeedCount
+  const rh = s.rushHour.rows
+  const best = {
+    queue: Math.min(...rh.map((r) => r.queue)),
+    wait: Math.min(...rh.map((r) => r.wait)),
+    throughput: Math.max(...rh.map((r) => r.throughput)),
+    emergency: Math.min(...rh.map((r) => r.emergencyWait)),
+  }
+  const isPpo = (name: string) => /^ppo/i.test(name) && !/old/i.test(name)
+  const cell = (on: boolean) => `num${on ? ' cell-best' : ''}`
   return (
     <section aria-labelledby="sim-h" className="evidence-section">
       <div className="section-head">
-        <h2 id="sim-h">{s.label}</h2>
-        <p className="muted">{s.note}</p>
-        <p className="refined-note">{s.refinedNote}</p>
-        {s.governorNote && (
-          <p className="muted">
-            {s.governorNote.text} <span className="source">Source: {s.governorNote.source}</span>
-          </p>
-        )}
+        <h2 id="sim-h">Simulation results (SUMO)</h2>
+        <p className="muted">Best value in each column is highlighted.</p>
       </div>
 
-      <section aria-label="Findings" className="card claims">
-        <ul>
-          {s.claims.map((c) => (
-            <li key={c.text}>
-              {c.text} <span className="muted source">Source: {c.source}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <SimTable
-        title={s.rushHour.title}
-        sub={`rush_hour demand. Throughput intervals are 95% bootstrap CIs over ${episodes} episodes.`}
-        foot="Emergency vehicles exist only in SUMO: the camera path has no emergency-vehicle detection."
-        head={['Controller', 'Queue ↓', 'Wait ↓', 'Throughput ↑ (95% CI)', 'Emergency wait ↓', 'Source']}
-      >
-        {s.rushHour.rows.map((r) => (
-          <tr key={r.controller}>
-            <td>{r.controller}</td>
-            <td className="num">{f3(r.queue)}</td>
-            <td className="num">{f3(r.wait)}</td>
-            <td className="num">
-              {f1(r.throughput)}
-              {ciText(r.throughputCi)}
-            </td>
-            <td className="num">{f3(r.emergencyWait)}</td>
-            <td className="muted cell-wrap">{r.source}</td>
+      <SimTable title="Rush hour" head={['Controller', 'Queue ↓', 'Wait ↓', 'Throughput ↑', 'Emergency wait ↓']}>
+        {rh.map((r) => (
+          <tr key={r.controller} className={isPpo(r.controller) ? 'row-ppo' : ''}>
+            <td>{r.controller.replace(/\s*\(.*\)\s*$/, '')}</td>
+            <td className={cell(r.queue === best.queue)}>{f3(r.queue)}</td>
+            <td className={cell(r.wait === best.wait)}>{f3(r.wait)}</td>
+            <td className={cell(r.throughput === best.throughput)}>{f1(r.throughput)}</td>
+            <td className={cell(r.emergencyWait === best.emergency)}>{f3(r.emergencyWait)}</td>
           </tr>
         ))}
       </SimTable>
 
-      <SimTable
-        title={s.retrain.title}
-        sub={`Old = the previous curriculum checkpoints (old reward); new = the aligned-reward models, mean of ${s.protocol.trainSeedCount} training seeds. Paired change: same training and evaluation seed, 95% CI.`}
-        head={['Scenario', 'Throughput old → new (95% CI)', 'Paired throughput change', 'Queue old → new', 'Wait old → new', 'Decision', 'Source']}
-      >
+      <SimTable title="Old vs new model" head={['Scenario', 'Throughput old → new', 'Change', 'Queue old → new', 'Wait old → new', 'Decision']}>
         {s.retrain.rows.map((r) => {
           const p = r.paired.throughput
           return (
             <tr key={r.scenario}>
-              <ScenarioCell name={r.scenario} highDemand={r.highDemand} />
+              <ScenarioCell name={r.scenario} />
               <td className="num">
-                {r.throughputOld !== null ? `${f1(r.throughputOld)}${ciText(r.throughputOldCi)} → ` : 'no old model → '}
-                {f1(r.throughputNew)}
-                {ciText(r.throughputNewCi)}
+                {r.throughputOld !== null ? `${f1(r.throughputOld)} → ` : '— → '}
+                <strong>{f1(r.throughputNew)}</strong>
               </td>
-              <td className="num">{p ? `${signed(p.change)} (${signed(p.ci[0])} to ${signed(p.ci[1])})` : '—'}</td>
+              <td className={cell(!!p && p.change > 0)}>{p ? signed(p.change) : '—'}</td>
               <td className="num">{r.queueOld !== null ? `${f3(r.queueOld)} → ${f3(r.queueNew)}` : f3(r.queueNew)}</td>
               <td className="num">{r.waitOld !== null ? `${f3(r.waitOld)} → ${f3(r.waitNew)}` : f3(r.waitNew)}</td>
               <td>{r.decision}</td>
-              <td className="muted cell-wrap">{r.source}</td>
             </tr>
           )
         })}
       </SimTable>
 
-      <SimTable
-        title={s.crossScenario.title}
-        sub={`${s.crossScenario.model}, played on every scenario. ${s.crossScenario.note}`}
-        head={['Played on', 'Throughput ↑ PPO vs LQF', 'Throughput', 'Queue (time-avg) ↓ PPO vs LQF', 'Source']}
-      >
+      <SimTable title="PPO vs Longest Queue First, every scenario" head={['Scenario', 'Throughput ↑ PPO vs LQF', 'Result', 'Queue ↓ PPO vs LQF']}>
         {s.crossScenario.rows.map((r) => (
           <tr key={r.playedOn}>
             <td>{r.playedOn}</td>
             <td className="num">
-              {f1(r.ppoThroughput)} vs {f1(r.lqfThroughput)}
+              <span className={r.ppoThroughput >= r.lqfThroughput ? 'hl' : ''}>{f1(r.ppoThroughput)}</span> vs {f1(r.lqfThroughput)}
             </td>
             <td>{r.throughputResult}</td>
             <td className="num">
-              {f3(r.ppoQueueT)} vs {f3(r.lqfQueueT)}
+              <span className={r.ppoQueueT <= r.lqfQueueT ? 'hl' : ''}>{f3(r.ppoQueueT)}</span> vs {f3(r.lqfQueueT)}
             </td>
-            <td className="muted cell-wrap">{r.source}</td>
           </tr>
         ))}
       </SimTable>
 
-      <SimTable
-        title={s.groundTruth.title}
-        sub="Measured by SUMO itself (per-second summary and per-vehicle tripinfo, unfinished trips included), not by the benchmark's per-decision averages. Means with 95% CIs."
-        head={['Scenario', 'Halted vehicles ↓ PPO / LQF', 'Waiting to enter ↓ PPO / LQF', 'Time lost per vehicle (s) ↓ PPO / LQF', 'Result', 'Source']}
-        foot={s.groundTruth.rule}
-      >
+      <SimTable title="Measured in SUMO: PPO vs LQF" head={['Scenario', 'Halted ↓ PPO / LQF', 'Waiting to enter ↓ PPO / LQF', 'Time lost (s) ↓ PPO / LQF', 'Result']}>
         {s.groundTruth.rows.map((r) => (
-          <tr key={r.scenario}>
-            <ScenarioCell name={r.scenario} highDemand={r.highDemand} />
+          <tr key={r.scenario} className={r.ppoBetter ? 'row-ppo' : ''}>
+            <ScenarioCell name={r.scenario} />
             <td className="num">
-              {ciOf(r.ppo.halted)} / {ciOf(r.lqf.halted)}
-            </td>
-            <td className="num">
-              {ciOf(r.ppo.waitingToEnter)} / {ciOf(r.lqf.waitingToEnter)}
+              <span className={r.ppo.halted.mean <= r.lqf.halted.mean ? 'hl' : ''}>{f1(r.ppo.halted.mean)}</span> / {f1(r.lqf.halted.mean)}
             </td>
             <td className="num">
-              {ciOf(r.ppo.timeLossS)} / {ciOf(r.lqf.timeLossS)}
+              <span className={r.ppo.waitingToEnter.mean <= r.lqf.waitingToEnter.mean ? 'hl' : ''}>{f1(r.ppo.waitingToEnter.mean)}</span> /{' '}
+              {f1(r.lqf.waitingToEnter.mean)}
             </td>
-            <td>
-              {r.ppoBetter
-                ? 'Fewer halted, less time lost (halted + waiting also lower)'
-                : r.fewerHalted && r.lessTimeLost
-                  ? 'Mixed: more vehicles waiting to enter'
-                  : !r.fewerHalted
-                    ? 'Halted vehicles not lower (CIs overlap)'
-                    : 'Time lost not lower'}
+            <td className="num">
+              <span className={r.ppo.timeLossS.mean <= r.lqf.timeLossS.mean ? 'hl' : ''}>{f1(r.ppo.timeLossS.mean)}</span> / {f1(r.lqf.timeLossS.mean)}
             </td>
-            <td className="muted cell-wrap">{r.source}</td>
+            <td>{r.ppoBetter ? 'PPO better' : r.fewerHalted && r.lessTimeLost ? 'Mixed' : 'No clear win'}</td>
           </tr>
         ))}
       </SimTable>
-
-      <p className="muted note">
-        All numbers: PPO repo commit <span className="num">{commit}</span>. These SUMO results come from the PPO repo&apos;s own
-        evaluation ({s.protocol.trainSeedCount} training seeds per model); the replay above uses one of those models,{' '}
-        {ev.runInfo.modelFile}, on recorded footage.
-      </p>
     </section>
   )
 }

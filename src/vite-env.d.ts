@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  /** Preview build without a backend: the live proof panel shows marked sample values. */
+  readonly VITE_PREVIEW?: string
   /** `api` (default: the live backend), `static` (recorded runs in public/data/) or `mock`. */
   readonly VITE_DATA_SOURCE?: 'static' | 'mock' | 'api'
   /** Where the static source's JSON lives. Defaults to `<base>data/`. */

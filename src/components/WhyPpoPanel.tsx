@@ -361,10 +361,6 @@ function Slide({ why, index }: { why: WhyPpo; index: number }) {
       </>
     )
   }
-  const sources =
-    s.id === 'stranded'
-      ? [...s.groups.flatMap((g) => [g.ppo.source, g.lqf.source]), ...s.sources]
-      : [...s.bars.map((b) => b.source), ...('sources' in s ? s.sources : [])]
   return (
     <>
       <h3>{s.title}</h3>
@@ -377,14 +373,6 @@ function Slide({ why, index }: { why: WhyPpo; index: number }) {
       )}
       {s.id === 'stranded' && <Grouped groups={s.groups} />}
       <p className="why-sentence">{s.sentence}</p>
-      <details className="why-sources">
-        <summary>Sources</summary>
-        <ul>
-          {[...new Set(sources)].map((x) => (
-            <li key={x}>{x}</li>
-          ))}
-        </ul>
-      </details>
     </>
   )
 }
